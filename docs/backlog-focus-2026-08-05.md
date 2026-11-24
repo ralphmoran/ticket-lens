@@ -600,3 +600,23 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Wanted: read the normalized shape; add a test with a normalized ticket.
     - Open: old empty snapshots cause one false drift warning per ticket after the fix.
     - Severity: medium; the feature is silently dead.
+
+75. **Read Jira worklogs: time logged, estimates and who worked when.** Filed 2026-11-24, ROADMAP 96.
+    - Origin: user request, marked important. Today only `ticket_worklog` writes time; nothing reads it.
+    - Verified live on Cloud (CNV1-2): 60s test entry added, read, deleted, estimate untouched.
+    - One issue: `GET /issue/{key}/worklog`, params `startedAfter`, `startedBefore`, `startAt`, `maxResults`, `expand=properties`.
+    - Entry: `id`, `issueId`, `author`, `updateAuthor`, `started`, `created`, `updated`, `timeSpent`, `timeSpentSeconds`.
+    - Entry also has `comment` (ADF on v3) and `visibility` (absent when unrestricted).
+    - Issue fields: `timetracking`, `timespent`, `aggregatetimespent`, estimates, `progress`, `workratio`.
+    - The inline `worklog` issue field returns at most 20 entries; use the endpoint.
+    - JQL works: `timespent`, `worklogAuthor`, `worklogDate`, `worklogComment`; one query gives a timesheet.
+    - Cloud only: `/worklog/updated`, `/worklog/deleted`, `POST /worklog/list`; the feed lagged over 15s.
+    - `/configuration/timetracking/options` returns hours per day and days per week for `d`/`w` display.
+    - Server/DC 9.12 docs: same endpoint, no query params, all entries; visibility is group or role.
+    - Not verified: other readers' view of restricted entries, Server/DC live, sub-task roll-up.
+    - Linear and GitHub have no worklog API (row 56), so they are refused.
+    - Proposed: `ticketlens worklogs KEY...` and MCP `ticket_worklogs`, read-only: entries plus totals versus estimate.
+    - Proposed: `ticketlens timesheet --user --from --to`, one JQL query, grouped by day and ticket.
+    - Proposed: one `**Time:**` line in `fetch` briefs: spent, estimate, remaining.
+    - Author names and comments must go through `singleLine` and `blockText` (see #62).
+    - Open: tier for reads; whole-team timesheets; `Time:` line default on or off.
