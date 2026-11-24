@@ -516,7 +516,7 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Open: nudge channel (email, Slack, both) and cooldown.
     - Proposed tier: Team.
 
-62. ~~**Security: escape ticket description and comment bodies in briefs.**~~ DONE 2026-11-11, `ticket-lens@bc3564b`, local only, not published. Filed 2026-11-09, ROADMAP 83.
+62. ~~**Security: escape ticket description and comment bodies in briefs.**~~ DONE 2026-11-11, `ticket-lens@bc3564b`, pushed, shipped in `ticketlens@0.43.12` (beta). Filed 2026-11-09, ROADMAP 83.
     - Done: `blockText`, `singleLine`, `dateOnly` in `ticket-brief-fields.mjs`, used by all three assemblers and the duplicates output.
     - Also done: control characters stripped from bodies; ticket key cleaned in the brief headers.
     - Live check through CLI and MCP on a mock Jira: 13 forged lines before, 0 after.
@@ -590,3 +590,13 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - One write per child; report each result and keep going after a failure.
     - Jira Cloud sets `parent`; Server/DC and company-managed projects use the Epic Link field, found by field lookup.
     - Open: Linear `parentId`; tier; child cap; refuse sub-tasks and a child that already has that parent.
+
+74. **Spec-drift snapshots store an empty status and hash, so drift never fires.** Filed 2026-11-23, ROADMAP 95.
+    - Origin: #62 live QA; the saved `CNV1-2` snapshot had empty status and hash.
+    - Cause: `drift-tracker.mjs:67,73` and `fetch-ticket.mjs:1355,1358` read `ticket.fields...`.
+    - `fetch-ticket.mjs:1270` passes a normalized ticket, so both sides are always empty.
+    - `drift-tracker.test.mjs` uses raw `{ fields }` fixtures, so the suite passes.
+    - Effect: status, description and requirement drift warnings (ROADMAP B7-1) cannot fire.
+    - Wanted: read the normalized shape; add a test with a normalized ticket.
+    - Open: old empty snapshots cause one false drift warning per ticket after the fix.
+    - Severity: medium; the feature is silently dead.
