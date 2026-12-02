@@ -14,6 +14,7 @@ import {
   briefCacheAge,
   BRIEF_TTL_MS,
 } from '../lib/brief-cache.mjs';
+import { cleanTicketFields } from '../lib/ticket-clean.mjs';
 
 function makeTmpDir() {
   return mkdtempSync(join(tmpdir(), 'tl-brief-cache-'));
@@ -236,11 +237,16 @@ describe('readBriefCache — a cache entry it cannot clean is a miss (#63)', () 
   it('returns null for a ticket nested too deep to clean, without throwing (correctness)', () => {
     const dir = makeTmpDir();
     try {
-      let ticket = { key: 'PROJ-9', summary: 's' };
-      for (let i = 0; i < 20000; i++) ticket = { key: 'PROJ-9', summary: 's', linkedTicketDetails: [ticket] };
+      // Built as text: JSON.stringify and a nesting loop both recurse, and overflow the stack on Node 22.
+      const DEPTH = 20000;
+      const ticketJson = '{"key":"PROJ-9","summary":"s","linkedTicketDetails":['.repeat(DEPTH) + '{"key":"PROJ-9"}' + ']}'.repeat(DEPTH);
+      const text = `{"fetchedAt":${JSON.stringify(new Date().toISOString())},"depth":1,"ticket":${ticketJson}}`;
+      // The miss must come from cleaning, not from an unreadable file: the text parses, the cleaner overflows.
+      assert.doesNotThrow(() => JSON.parse(text));
+      assert.throws(() => cleanTicketFields(JSON.parse(text).ticket), RangeError);
       const file = briefCachePath('PROJ-9', 'work', dir);
       mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, JSON.stringify({ fetchedAt: new Date().toISOString(), depth: 1, ticket }));
+      writeFileSync(file, text);
       assert.equal(readBriefCache('PROJ-9', 'work', 1, dir), null);
     } finally {
       rmSync(dir, { recursive: true, force: true });
