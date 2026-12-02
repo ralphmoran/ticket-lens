@@ -532,7 +532,16 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Open: fix at render time now, or after #63.
     - Severity: HIGH. Proposed tier: Free (reads).
 
-63. **Clean untrusted ticket text once, at the normalize boundary.** Filed 2026-11-09, ROADMAP 84.
+63. ~~**Clean untrusted ticket text once, at the normalize boundary.**~~ DONE 2026-12-01.
+    - Commit `ticket-lens@71cda09`: local, not pushed. Filed 2026-11-09, ROADMAP 84.
+    - Done: one-line fields cleaned at normalize for Jira, GitHub and Linear, and on cache read.
+    - Done: new `ticket-clean.mjs` holds the field list; bodies, keys and account ids stay as sent.
+    - Also done: `singleLine` is idempotent; rule matching compares both sides on one line.
+    - Also done: filename helper maps empty and dot-only names to `_`.
+    - Decided 2026-12-01: renderers keep their own cleaning.
+    - Covers the one-line fields in #67 and the filename log lines in #68.
+    - Still open there: bodies and `err.message`.
+    - Tests: `ticket-clean.test.mjs` plus lock tests; full suite 4916, 0 fail.
     - Origin: altitude review of #59/#60; render-time cleaning is easy to forget per field.
     - Today: `normalizeTicket` and the GitHub and Linear adapters pass labels, phrases, summaries through raw.
     - Wanted: clean one-line fields once there, with `singleLine` from `ticket-brief-fields.mjs`.
