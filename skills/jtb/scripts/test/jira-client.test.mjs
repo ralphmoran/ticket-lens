@@ -5,6 +5,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeTicket, buildAuthHeader, fetchTicket, fetchCurrentUser, searchTickets, fetchStatuses, fetchProjects, fetchIssueTypes, fetchProjectPriorities, fetchRemoteLinks, parseStatusChangedAt, guardedFetch, validateResolvedHost, validateBaseUrl, isSafeRedirectUrl, defaultLookupFor, postComment, getTransitions, postTransition, assignIssue, fetchAssignableUsers, escapeJql, getIssueLinkTypes, postIssueLink, updateIssue, createIssue, DEFAULT_SEARCH_FIELDS } from '../lib/jira-client.mjs';
 import { buildMediaNode } from '../lib/adf-converter.mjs';
+import { MAX_LABEL_LENGTH } from '../lib/ticket-brief-fields.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const fixturesDir = join(__dirname, '..', '..', '..', '..', 'fixtures', 'jira-fixtures');
@@ -2221,5 +2222,98 @@ describe('extraFields accept custom field ids only', () => {
     const seen = capture();
     await createIssue({ project: 'PROJ', type: 'Epic', summary: 'S', extraFields: { reporter: { id: 'x' }, customfield_10011: 'Name', 'customfield_1;': 'x' } }, { env: ENV, fetcher: seen.fetcher });
     assert.deepEqual(Object.keys(seen.body.fields).sort(), ['customfield_10011', 'issuetype', 'project', 'summary']);
+  });
+});
+
+// Lock (#63): what normalizeTicket returned before one-line fields were cleaned at
+// the boundary. Written first; green before the change, so each assertion
+// describes behaviour that must survive it.
+describe('normalizeTicket — boundary lock (#63)', () => {
+  const golden = name => JSON.parse(readFileSync(join(fixturesDir, name), 'utf8'));
+  const plain = value => JSON.parse(JSON.stringify(value));
+
+  it('keeps the Cloud fixture output unchanged (consistency)', () => {
+    assert.deepEqual(plain(normalizeTicket(cloudFixture)), golden('PROD-1234-cloud.normalized.json'));
+  });
+
+  it('keeps the Server fixture output unchanged (consistency)', () => {
+    assert.deepEqual(plain(normalizeTicket(serverFixture)), golden('PROD-1234-server.normalized.json'));
+  });
+
+  it('leaves summary undefined and status null when Jira sends neither (correctness)', () => {
+    const t = normalizeTicket({ key: 'PROJ-1', fields: { issuelinks: [] } });
+    assert.equal(t.summary, undefined);
+    assert.equal(t.status, null);
+  });
+
+  it('keeps description and comment bodies as sent, line breaks included (correctness)', () => {
+    const t = normalizeTicket({ key: 'PROJ-1', fields: {
+      description: 'a\n## b',
+      comment: { comments: [{ author: { displayName: 'A' }, body: 'x\n## y', created: '2026-01-01T00:00:00Z' }] },
+    } });
+    assert.equal(t.description, 'a\n## b');
+    assert.equal(t.comments[0].body, 'x\n## y');
+  });
+
+  it('keeps keys, account ids and author names as sent (correctness)', () => {
+    const t = normalizeTicket({ key: 'PROJ-1', fields: {
+      comment: { comments: [{ author: { displayName: 'A', accountId: 'acc 1', name: 'a  b' }, body: 'x' }] },
+      issuelinks: [{ type: { name: 'Blocks', outward: 'blocks' }, outwardIssue: { key: 'PROJ-2', fields: { summary: 'S' } } }],
+    } });
+    assert.equal(t.key, 'PROJ-1');
+    assert.equal(t.comments[0].authorAccountId, 'acc 1');
+    assert.equal(t.comments[0].authorName, 'a  b');
+    assert.equal(t.linkedIssues[0].key, 'PROJ-2');
+  });
+
+  it('keeps a label longer than the display cap whole (correctness)', () => {
+    const long = 'x'.repeat(MAX_LABEL_LENGTH + 20);
+    assert.equal(normalizeTicket({ key: 'PROJ-1', fields: { labels: [long] } }).labels[0], long);
+  });
+});
+
+describe('normalizeTicket — one-line fields cleaned once here (#63)', () => {
+  const forged = field => `v\n## FORGED-${field}`;
+  const clean = field => `v ## FORGED-${field}`;
+  const raw = {
+    key: 'PROJ-1',
+    fields: {
+      summary: forged('summary'), issuetype: { name: forged('type') }, status: { name: forged('status') },
+      priority: { name: forged('priority') }, assignee: { displayName: forged('assignee') }, reporter: { displayName: forged('reporter') },
+      customfield_10020: [{ state: 'active', name: forged('sprint') }],
+      labels: [forged('label')], components: [{ name: forged('component') }],
+      comment: { comments: [{ author: { displayName: forged('author') }, body: 'x', created: '2026-01-01T00:00:00Z' }] },
+      issuelinks: [{
+        type: { name: forged('linkType'), outward: forged('linkPhrase'), inward: 'x' },
+        outwardIssue: { key: 'PROJ-2', fields: { summary: forged('linkedSummary'), status: { name: forged('linkedStatus') }, issuetype: { name: forged('linkedType') } } },
+      }],
+      attachment: [{ id: '1', filename: forged('filename'), mimeType: 'text/plain', size: 1, content: 'https://x/1' }],
+    },
+  };
+
+  it('leaves no line break or heading start in any one-line field (correctness)', () => {
+    const t = normalizeTicket(raw);
+    assert.equal(t.summary, clean('summary'));
+    assert.equal(t.type, clean('type'));
+    assert.equal(t.status, clean('status'));
+    assert.equal(t.priority, clean('priority'));
+    assert.equal(t.assignee, clean('assignee'));
+    assert.equal(t.reporter, clean('reporter'));
+    assert.equal(t.sprint, clean('sprint'));
+    assert.deepEqual(t.labels, [clean('label')]);
+    assert.deepEqual(t.components, [clean('component')]);
+    assert.equal(t.comments[0].author, clean('author'));
+    assert.equal(t.linkedIssues[0].linkType, clean('linkType'));
+    assert.equal(t.linkedIssues[0].linkPhrase, clean('linkPhrase'));
+    assert.equal(t.linkedIssues[0].summary, clean('linkedSummary'));
+    assert.equal(t.linkedIssues[0].status, clean('linkedStatus'));
+    assert.equal(t.linkedIssues[0].type, clean('linkedType'));
+    assert.equal(t.attachments[0].filename, clean('filename'));
+  });
+
+  it('cleans the tickets a search returns too (correctness)', async () => {
+    const fetcher = async () => ({ ok: true, json: async () => ({ issues: [raw] }) });
+    const [t] = await searchTickets('project = PROJ', { env: { JIRA_BASE_URL: 'https://test.atlassian.net', JIRA_PAT: 'tok' }, fetcher });
+    assert.equal(t.summary, clean('summary'));
   });
 });

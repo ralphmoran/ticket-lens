@@ -778,3 +778,37 @@ describe('lock — GitHub has no parent support', () => {
     assert.equal(typeof adapter.setParent, 'undefined');
   });
 });
+
+// Lock (#63): output shape before one-line fields were cleaned at the boundary.
+describe('normalizeGitHubIssue — boundary lock (#63)', () => {
+  it('keeps the benign issue output unchanged (consistency)', () => {
+    assert.deepEqual(normalizeGitHubIssue(RAW_ISSUE, RAW_COMMENTS, 'WGT'), {
+      key: 'WGT-42', id: 123456789, summary: 'Fix the widget', type: 'Issue', status: 'open', priority: null,
+      assignee: 'bob', reporter: 'alice', description: 'Widget breaks on scroll.',
+      created: '2024-01-15T10:00:00Z', updated: '2024-01-16T12:00:00Z',
+      labels: ['bug', 'priority-high'], components: [],
+      comments: RAW_COMMENTS.map(c => ({ author: c.user.login, authorAccountId: null, authorName: c.user.login, body: c.body, created: c.created_at })),
+      linkedIssues: [], attachments: [],
+    });
+  });
+
+  it('keeps the issue body and comment bodies as sent, line breaks included (correctness)', () => {
+    const t = normalizeGitHubIssue({ ...RAW_ISSUE, body: 'a\n## b' }, [{ user: { login: 'c' }, body: 'x\n## y' }]);
+    assert.equal(t.description, 'a\n## b');
+    assert.equal(t.comments[0].body, 'x\n## y');
+  });
+});
+
+describe('normalizeGitHubIssue — one-line fields cleaned once here (#63)', () => {
+  it('leaves no line break in a title, login or label (correctness)', () => {
+    const t = normalizeGitHubIssue(
+      { ...RAW_ISSUE, title: 'v\n## FORGED-title', user: { login: 'u\n## FORGED-user' }, assignees: [{ login: 'a\n## FORGED-assignee' }], labels: [{ name: 'l\n## FORGED-label' }] },
+      [{ user: { login: 'c\n## FORGED-commenter' }, body: 'x' }],
+    );
+    assert.equal(t.summary, 'v ## FORGED-title');
+    assert.equal(t.reporter, 'u ## FORGED-user');
+    assert.equal(t.assignee, 'a ## FORGED-assignee');
+    assert.deepEqual(t.labels, ['l ## FORGED-label']);
+    assert.equal(t.comments[0].author, 'c ## FORGED-commenter');
+  });
+});

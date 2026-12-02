@@ -195,6 +195,59 @@ describe('writeBriefCache + readBriefCache', () => {
   });
 });
 
+describe('readBriefCache — cleans a ticket an older build cached raw (#63)', () => {
+  const RAW_CACHED = {
+    key: 'PROJ-1', summary: 'v\n## FORGED-summary', status: 'Open\n## FORGED-status',
+    description: 'd\n## FORGED-description', labels: ['l\n## FORGED-label'],
+    comments: [{ author: 'a\n## FORGED-author', body: 'b\n## FORGED-body' }],
+    linkedTicketDetails: [{ key: 'PROJ-2', summary: 'n\n## FORGED-linked' }],
+  };
+
+  it('returns one-line fields on one line, nested linked tickets included (correctness)', () => {
+    const dir = makeTmpDir();
+    try {
+      writeBriefCache('PROJ-1', 'work', 1, RAW_CACHED, dir);
+      const { ticket } = readBriefCache('PROJ-1', 'work', 1, dir);
+      assert.equal(ticket.summary, 'v ## FORGED-summary');
+      assert.equal(ticket.status, 'Open ## FORGED-status');
+      assert.deepEqual(ticket.labels, ['l ## FORGED-label']);
+      assert.equal(ticket.comments[0].author, 'a ## FORGED-author');
+      assert.equal(ticket.linkedTicketDetails[0].summary, 'n ## FORGED-linked');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps bodies, and the file on disk, as written (correctness)', () => {
+    const dir = makeTmpDir();
+    try {
+      writeBriefCache('PROJ-1', 'work', 1, RAW_CACHED, dir);
+      const { ticket } = readBriefCache('PROJ-1', 'work', 1, dir);
+      assert.equal(ticket.description, 'd\n## FORGED-description');
+      assert.equal(ticket.comments[0].body, 'b\n## FORGED-body');
+      assert.equal(JSON.parse(readFileSync(briefCachePath('PROJ-1', 'work', dir), 'utf8')).ticket.summary, 'v\n## FORGED-summary');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('readBriefCache — a cache entry it cannot clean is a miss (#63)', () => {
+  it('returns null for a ticket nested too deep to clean, without throwing (correctness)', () => {
+    const dir = makeTmpDir();
+    try {
+      let ticket = { key: 'PROJ-9', summary: 's' };
+      for (let i = 0; i < 20000; i++) ticket = { key: 'PROJ-9', summary: 's', linkedTicketDetails: [ticket] };
+      const file = briefCachePath('PROJ-9', 'work', dir);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify({ fetchedAt: new Date().toISOString(), depth: 1, ticket }));
+      assert.equal(readBriefCache('PROJ-9', 'work', 1, dir), null);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('clearBriefCache', () => {
   it('removes the brief.json file', () => {
     const dir = makeTmpDir();

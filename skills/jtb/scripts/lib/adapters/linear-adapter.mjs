@@ -1,4 +1,5 @@
 import { tokenize } from '../duplicate-scorer.mjs';
+import { cleanTicketFields } from '../ticket-clean.mjs';
 import { readAttachments } from '../attachment-uploader.mjs';
 import { isSafeRedirectUrl, validateResolvedHost, defaultLookupFor } from '../jira-client.mjs';
 import { SINGLE_PROJECT_TTL_MS, isFresh, mergeTeamLabels } from '../ticket-metadata-cache.mjs';
@@ -28,7 +29,7 @@ const ISSUE_FIELDS = `
  * Maps a raw Linear GraphQL issue node to the normalized ticket shape.
  */
 export function normalizeLinearIssue(raw) {
-  return {
+  return cleanTicketFields({
     key: raw.identifier,
     summary: raw.title,
     type: 'Issue',
@@ -50,7 +51,7 @@ export function normalizeLinearIssue(raw) {
     })),
     linkedIssues: [],
     attachments: [],
-  };
+  });
 }
 
 const RATE_LIMITED_CODE = 'RATELIMITED';

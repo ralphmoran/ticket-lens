@@ -3,6 +3,14 @@
  * No I/O — all functions take data and return results.
  */
 
+import { singleLine } from './ticket-brief-fields.mjs';
+
+// Ticket text is put on one line when it enters the program (ticket-clean.mjs); configured
+// values and the current user's name are not. Compare both sides on one line, so a double
+// space in a label or status keeps matching. Anything that is not text compares as before.
+const sameText = (a, b) =>
+  a === b || (typeof a === 'string' && typeof b === 'string' && singleLine(a) === singleLine(b));
+
 const BOT_PATTERNS = [
   /^automatic\s*bot$/i,
   /^jira\s*(software|automation)?$/i,
@@ -53,7 +61,7 @@ export function isFromCurrentUser(comment, currentUser) {
   }
   // Fallback: displayName match
   if (currentUser.displayName && comment.author) {
-    return comment.author === currentUser.displayName;
+    return sameText(comment.author, currentUser.displayName);
   }
   return false;
 }
@@ -82,11 +90,11 @@ export function findLastEffectiveComment(comments, currentUser) {
  */
 export function matchesRuleConditions(ticket, match) {
   const { priority, label, status, keyPrefix } = match;
-  if (priority !== undefined && ticket.priority !== priority) return false;
-  if (status !== undefined && ticket.status !== status) return false;
+  if (priority !== undefined && !sameText(ticket.priority, priority)) return false;
+  if (status !== undefined && !sameText(ticket.status, status)) return false;
   if (label !== undefined) {
     const labels = Array.isArray(ticket.labels) ? ticket.labels : [];
-    if (!labels.includes(label)) return false;
+    if (!labels.some(name => sameText(name, label))) return false;
   }
   if (keyPrefix !== undefined && !String(ticket.key).startsWith(keyPrefix)) return false;
   return true;
@@ -179,7 +187,7 @@ export function scoreAttention(ticket, currentUser, opts = {}) {
     if (
       daysInCurrentStatus >= (staleRule.stale_days ?? 14) &&
       Array.isArray(staleRule.statuses) &&
-      staleRule.statuses.includes(ticket.status)
+      staleRule.statuses.some(status => sameText(status, ticket.status))
     ) {
       return {
         ticketKey: ticket.key,

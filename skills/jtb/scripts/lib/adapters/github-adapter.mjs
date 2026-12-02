@@ -1,4 +1,5 @@
 import { tokenize } from '../duplicate-scorer.mjs';
+import { cleanTicketFields } from '../ticket-clean.mjs';
 
 /**
  * Parses owner and repo from a GitHub profile baseUrl.
@@ -27,7 +28,7 @@ export function parseGitHubRepo(baseUrl) {
  * @param {string} [keyPrefix] - prefix used to construct the ticket key (e.g. 'GH')
  */
 export function normalizeGitHubIssue(raw, comments = [], keyPrefix = 'GH') {
-  return {
+  return cleanTicketFields({
     key: `${keyPrefix}-${raw.number}`,
     id: raw.id,
     summary: raw.title,
@@ -50,7 +51,7 @@ export function normalizeGitHubIssue(raw, comments = [], keyPrefix = 'GH') {
     })),
     linkedIssues: [],
     attachments: [],
-  };
+  });
 }
 
 const GITHUB_API = 'https://api.github.com';

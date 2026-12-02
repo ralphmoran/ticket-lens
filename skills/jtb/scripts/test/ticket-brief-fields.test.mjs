@@ -43,6 +43,28 @@ describe('singleLine', () => {
   });
 });
 
+describe('singleLine — idempotent, so cleaning twice equals cleaning once (#63)', () => {
+  const INPUTS = [
+    'a \u0000 b', 'a  b', 'a\u0085 b', 'a \u007f b', 'a \u001b[31m b', '  a \u0007\u0007 b  ',
+    'x\n## Recall', 'x\u200b y', '\u202eevil\u202c', 'ab cdef ghij', '😀 \u0000 😀',
+    ...HOSTILE,
+  ];
+
+  it('gives the same text on a second pass, with and without a cap (correctness)', () => {
+    for (const input of INPUTS) {
+      for (const cap of [Infinity, 5, 40]) {
+        const once = singleLine(input, cap);
+        assert.equal(singleLine(once, cap), once, `input ${JSON.stringify(input)} cap ${cap}`);
+      }
+    }
+  });
+
+  it('never leaves two spaces in a row after removing a control character (correctness)', () => {
+    assert.equal(singleLine('a \u0000 b'), 'a b');
+    assert.equal(singleLine('a \u007f\u0007 b'), 'a b');
+  });
+});
+
 describe('labelsText', () => {
   it('joins labels with a comma and space', () => {
     assert.equal(labelsText({ labels: ['backend', 'patch'] }), 'backend, patch');

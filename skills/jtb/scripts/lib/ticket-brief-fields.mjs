@@ -25,16 +25,21 @@ const ELLIPSIS = '…';
 // but can no longer carry terminal escape sequences (ESC, OSC, BEL) or a bare CR.
 const BLOCK_CONTROL_CHARS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 
+const WHITESPACE_RUN = /\s+/g;
+
 /**
  * Untrusted text as one clean line: every whitespace run (newlines, \r,
  * U+2028/2029, tabs, NBSP) becomes one space, then control characters are
- * removed, then it is trimmed and capped at `maxLength` characters.
+ * removed, then the spaces they leave behind are collapsed, then it is trimmed
+ * and capped at `maxLength` characters. Cleaning a clean line changes nothing,
+ * so a value cleaned at the boundary can be cleaned again by a renderer.
  * @param {unknown} value
  * @param {number} [maxLength]
  * @returns {string}
  */
 export function singleLine(value, maxLength = Infinity) {
-  const text = sanitizeUntrustedText(String(value ?? '').replace(/\s+/g, ' ')).trim();
+  const flat = String(value ?? '').replace(WHITESPACE_RUN, ' ');
+  const text = sanitizeUntrustedText(flat).replace(WHITESPACE_RUN, ' ').trim();
   // UTF-16 length is never below the character count, so a short string needs no code-point split.
   if (text.length <= maxLength) return text;
   const chars = Array.from(text);

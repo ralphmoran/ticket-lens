@@ -1171,3 +1171,43 @@ describe('gql failures carry what a batch needs to react', () => {
     await assert.rejects(failWith(res).fetchTicket('ENG-42'), (err) => typeof err.rateLimit === 'object');
   });
 });
+
+// Lock (#63): output shape before one-line fields were cleaned at the boundary.
+describe('normalizeLinearIssue — boundary lock (#63)', () => {
+  it('keeps the benign issue output unchanged (consistency)', () => {
+    assert.deepEqual(normalizeLinearIssue(RAW_NODE), {
+      key: 'ENG-42', summary: 'Fix the widget', type: 'Issue', status: 'In Progress', priority: 'High',
+      assignee: 'Bob Smith', reporter: 'Alice Jones', description: 'Widget breaks on scroll.',
+      created: '2024-01-15T10:00:00.000Z', updated: '2024-01-16T12:00:00.000Z',
+      labels: ['bug', 'priority-high'], components: [],
+      comments: [
+        { author: 'Carol', authorAccountId: null, authorName: 'Carol', body: 'Confirmed on Firefox.', created: '2024-01-15T11:00:00.000Z' },
+        { author: 'Bob Smith', authorAccountId: null, authorName: 'Bob Smith', body: 'Working on it.', created: '2024-01-15T14:00:00.000Z' },
+      ],
+      linkedIssues: [], attachments: [],
+    });
+  });
+
+  it('keeps the description and comment bodies as sent, line breaks included (correctness)', () => {
+    const t = normalizeLinearIssue({ ...RAW_NODE, description: 'a\n## b', comments: { nodes: [{ user: { name: 'C' }, body: 'x\n## y' }] } });
+    assert.equal(t.description, 'a\n## b');
+    assert.equal(t.comments[0].body, 'x\n## y');
+  });
+});
+
+describe('normalizeLinearIssue — one-line fields cleaned once here (#63)', () => {
+  it('leaves no line break in a title, name, state or label (correctness)', () => {
+    const t = normalizeLinearIssue({
+      ...RAW_NODE, title: 'v\n## FORGED-title', state: { name: 's\n## FORGED-state' },
+      assignee: { name: 'a\n## FORGED-assignee' }, creator: { name: 'r\n## FORGED-reporter' },
+      labels: { nodes: [{ name: 'l\n## FORGED-label' }] },
+      comments: { nodes: [{ user: { name: 'c\n## FORGED-commenter' }, body: 'x' }] },
+    });
+    assert.equal(t.summary, 'v ## FORGED-title');
+    assert.equal(t.status, 's ## FORGED-state');
+    assert.equal(t.assignee, 'a ## FORGED-assignee');
+    assert.equal(t.reporter, 'r ## FORGED-reporter');
+    assert.deepEqual(t.labels, ['l ## FORGED-label']);
+    assert.equal(t.comments[0].author, 'c ## FORGED-commenter');
+  });
+});

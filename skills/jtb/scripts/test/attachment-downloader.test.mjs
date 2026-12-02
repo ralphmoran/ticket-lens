@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { downloadAttachments, formatSize } from '../lib/attachment-downloader.mjs';
+import { downloadAttachments, formatSize, sanitizeFilename } from '../lib/attachment-downloader.mjs';
+import { normalizeTicket } from '../lib/jira-client.mjs';
 
 function toArrayBuffer(buf) {
   const ab = new ArrayBuffer(buf.length);
@@ -574,4 +575,27 @@ describe('formatSize', () => {
   it('formats MB', () => assert.equal(formatSize(1.5 * 1024 * 1024), '1.5MB'));
   it('returns ? for null', () => assert.equal(formatSize(null), '?'));
   it('returns ? for 0', () => assert.equal(formatSize(0), '?'));
+});
+
+describe('sanitizeFilename — never names a directory (#63)', () => {
+  const dir = path.join(path.sep, 'cache', 'KEY', 'attachments');
+
+  it('turns an empty, dot or double-dot name into a plain file name (correctness)', () => {
+    for (const name of ['', '.', '..']) {
+      assert.equal(sanitizeFilename(name), '_', JSON.stringify(name));
+    }
+  });
+
+  it('keeps an ordinary name, extension included (consistency)', () => {
+    assert.equal(sanitizeFilename('notes v2.txt'), 'notes_v2.txt');
+    assert.equal(sanitizeFilename('.env'), '.env');
+  });
+
+  it('keeps padded dot names inside the attachments folder after normalize (correctness)', () => {
+    for (const filename of ['..\n', '.. ', '\u0000..', '.\u0000.', '\n', '\u0000']) {
+      const cleaned = normalizeTicket({ key: 'K-1', fields: { attachment: [{ id: '1', filename, size: 1 }] } }).attachments[0].filename;
+      const target = path.join(dir, sanitizeFilename(cleaned));
+      assert.equal(path.dirname(target), dir, JSON.stringify(filename));
+    }
+  });
 });

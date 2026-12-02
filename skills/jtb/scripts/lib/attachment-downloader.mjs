@@ -161,7 +161,11 @@ function makeResult(attachment, localPath, skipReason, error) {
   };
 }
 
+const DIRECTORY_NAME = /^\.{0,2}$/;
+
 export function sanitizeFilename(filename) {
   // Strip directory components, replace unsafe chars, preserve extension
-  return path.basename(filename).replace(/[^a-zA-Z0-9._\-]/g, '_');
+  const name = path.basename(filename).replace(/[^a-zA-Z0-9._\-]/g, '_');
+  // "", "." and ".." name a directory, not a file: path.join would leave the attachments folder.
+  return DIRECTORY_NAME.test(name) ? '_' : name;
 }

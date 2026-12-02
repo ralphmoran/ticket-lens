@@ -6,6 +6,7 @@
 
 import { adfToText, textToAdf, appendNodesToAdf } from './adf-converter.mjs';
 import { lookup as dnsLookup } from 'node:dns/promises';
+import { cleanTicketFields } from './ticket-clean.mjs';
 
 function toText(value) {
   if (value == null) return null;
@@ -65,7 +66,7 @@ export function normalizeTicket(raw) {
   const statusChangedAt = raw.changelog !== undefined
     ? (parseStatusChangedAt(raw.changelog, currentStatus) ?? (f.created ?? null))
     : null;
-  return {
+  return cleanTicketFields({
     key: raw.key,
     summary: f.summary,
     type: f.issuetype?.name ?? null,
@@ -110,7 +111,7 @@ export function normalizeTicket(raw) {
       size: a.size,
       content: a.content ?? null,
     })),
-  };
+  });
 }
 
 // RFC-1918 + link-local + loopback + localhost + IPv6 ULA/link-local + CGN NAT

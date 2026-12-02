@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_CONFIG_DIR } from './config.mjs';
+import { cleanTicketFields } from './ticket-clean.mjs';
 export const BRIEF_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours (default)
 export const DEFAULT_BRIEF_TTL = '4h'; // human-readable default for display/config
 
@@ -62,7 +63,11 @@ export function readBriefCache(ticketKey, profileName, depth, configDir = DEFAUL
   // Serve cache only if cached depth covers the requested depth
   if ((data.depth ?? 0) < depth) return null;
 
-  return { ticket: data.ticket, fetchedAt: data.fetchedAt, cachedDepth: data.depth };
+  // An older build cached the text raw; clean it as a fresh fetch would. An entry that
+  // cannot be cleaned (nested past the stack, for one) is treated as a miss.
+  let ticket;
+  try { ticket = cleanTicketFields(data.ticket); } catch { return null; }
+  return { ticket, fetchedAt: data.fetchedAt, cachedDepth: data.depth };
 }
 
 /**

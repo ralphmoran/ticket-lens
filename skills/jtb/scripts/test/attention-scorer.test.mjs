@@ -534,3 +534,46 @@ describe('sortByUrgency — stale slot', () => {
     assert.deepEqual(urgencies, ['needs-response', 'aging', 'stale', 'clear']);
   });
 });
+
+describe('cleaned ticket text still matches configured values (#63)', () => {
+  // A GitHub label or Jira status may hold a double space; normalize puts it on one clean line.
+  const odd = { label: 'good  first', status: 'In  Review', priority: 'Very  High', author: 'John  Dev' };
+
+  it('matches a rule label written with the same odd spacing (correctness)', () => {
+    const ticket = makeTicket({ labels: ['good first'] });
+    const rule = { match: { label: odd.label }, action: 'force-urgent' };
+    assert.equal(scoreAttention(ticket, currentUser, { now: NOW, customRules: [rule] }).urgency, 'needs-response');
+  });
+
+  it('matches a rule status and priority written with the same odd spacing (correctness)', () => {
+    const ticket = makeTicket({ status: 'In Review', priority: 'Very High' });
+    const rule = { match: { status: odd.status, priority: odd.priority }, action: 'ignore' };
+    assert.equal(scoreAttention(ticket, currentUser, { now: NOW, customRules: [rule] }).urgency, 'ignore');
+  });
+
+  it('still does not match a different label, status or priority (correctness)', () => {
+    const ticket = makeTicket({ labels: ['good first'], status: 'In Review', priority: 'Very High' });
+    for (const match of [{ label: 'other' }, { status: 'Done' }, { priority: 'Low' }]) {
+      const result = scoreAttention(ticket, currentUser, { now: NOW, customRules: [{ match, action: 'ignore' }] });
+      assert.notEqual(result.urgency, 'ignore', JSON.stringify(match));
+    }
+  });
+
+  it('matches a stale-rule status written with the same odd spacing (correctness)', () => {
+    const ticket = makeTicket({ status: 'In Review', statusChangedAt: '2026-01-01T00:00:00Z' });
+    const staleRule = { enabled: true, stale_days: 14, statuses: [odd.status] };
+    assert.equal(scoreAttention(ticket, currentUser, { now: NOW, staleRule }).urgency, 'stale');
+  });
+
+  it('recognises the current user by a display name with odd spacing (correctness)', () => {
+    const user = { displayName: odd.author };
+    assert.equal(isFromCurrentUser(makeComment({ author: 'John Dev', authorAccountId: null, authorName: null }), user), true);
+    assert.equal(isFromCurrentUser(makeComment({ author: 'Jane Dev', authorAccountId: null, authorName: null }), user), false);
+  });
+
+  it('keeps null and missing values from matching an empty configured value (consistency)', () => {
+    const ticket = makeTicket({ priority: null });
+    const result = scoreAttention(ticket, currentUser, { now: NOW, customRules: [{ match: { priority: '' }, action: 'ignore' }] });
+    assert.notEqual(result.urgency, 'ignore');
+  });
+});
