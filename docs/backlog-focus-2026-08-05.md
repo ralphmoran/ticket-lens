@@ -591,14 +591,19 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Jira Cloud sets `parent`; Server/DC and company-managed projects use the Epic Link field, found by field lookup.
     - Open: Linear `parentId`; tier; child cap; refuse sub-tasks and a child that already has that parent.
 
-74. **Spec-drift snapshots store an empty status and hash, so drift never fires.** Filed 2026-11-23, ROADMAP 95.
+74. ~~**Spec-drift snapshots store an empty status and hash, so drift never fires.**~~ DONE 2026-12-01.
+    - Commit `ticket-lens@4ef421e`: local, not pushed. Filed 2026-11-23, ROADMAP 95.
+    - Done: `snapshotFields` reads normalized `status` and `description`; writer and compare share it.
+    - Also done: warning lines are single-line and capped at 200 characters.
+    - Tests: `fetch-ticket-drift.test.mjs` runs `run()`; unit fixtures use the normalized shape.
+    - Live check on `CNV1-2`: old build saved empty values, new build real ones.
     - Origin: #62 live QA; the saved `CNV1-2` snapshot had empty status and hash.
     - Cause: `drift-tracker.mjs:67,73` and `fetch-ticket.mjs:1355,1358` read `ticket.fields...`.
     - `fetch-ticket.mjs:1270` passes a normalized ticket, so both sides are always empty.
     - `drift-tracker.test.mjs` uses raw `{ fields }` fixtures, so the suite passes.
     - Effect: status, description and requirement drift warnings (ROADMAP B7-1) cannot fire.
     - Wanted: read the normalized shape; add a test with a normalized ticket.
-    - Open: old empty snapshots cause one false drift warning per ticket after the fix.
+    - Decided 2026-12-01: old empty snapshots are skipped once, then rewritten silently.
     - Severity: medium; the feature is silently dead.
 
 75. **Read Jira worklogs: time logged, estimates and who worked when.** Filed 2026-11-24, ROADMAP 96.
