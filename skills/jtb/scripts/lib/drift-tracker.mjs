@@ -9,6 +9,15 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { DEFAULT_CONFIG_DIR } from './config.mjs';
 import { extractRequirements } from './requirement-extractor.mjs';
+import { singleLine } from './ticket-brief-fields.mjs';
+
+const sha256 = (text) => createHash('sha256').update(text).digest('hex');
+
+/** sha256 of the empty string: the hash every snapshot written before backlog #74 holds. */
+const EMPTY_TEXT_HASH = sha256('');
+
+/** A drift line quotes ticket text; cap it so one huge status cannot flood the terminal. */
+const MAX_CHANGE_LENGTH = 200;
 
 /**
  * Validate that a path component does not contain traversal sequences.
@@ -54,37 +63,61 @@ export function readSnapshot(ticketKey, { profile = 'default', configDir = DEFAU
 }
 
 /**
+ * The ticket fields a snapshot tracks, read from the normalized ticket shape
+ * that every adapter's fetchTicket() returns (`status`, `description`).
+ * Single read site: the writer and the drift comparison both use it, so they
+ * can never read different shapes again (backlog #74).
+ * @param {{ status?: string|null, description?: string|null }} ticket  Normalized ticket
+ * @returns {{ status: string, descriptionHash: string, requirements: string[] }}
+ */
+export function snapshotFields(ticket) {
+  const description = ticket.description ?? '';
+  return {
+    status: ticket.status ?? '',
+    descriptionHash: sha256(description),
+    requirements: extractRequirements(description),
+  };
+}
+
+/**
  * Write a snapshot for the given ticket + profile.
  * @param {string} ticketKey
- * @param {object} ticket  Raw Jira ticket object from fetchTicket()
- * @param {{ profile?: string, configDir?: string, fsModule?: object, branch?: string }} opts
+ * @param {object} ticket  Normalized ticket from adapter.fetchTicket()
+ * @param {{ profile?: string, configDir?: string, fsModule?: object, branch?: string, fields?: object }} opts
+ *   `fields`: precomputed snapshotFields(ticket), so a caller that already has them skips a second extraction.
  */
-export function writeSnapshot(ticketKey, ticket, { profile = 'default', configDir = DEFAULT_CONFIG_DIR, fsModule = fsDefault, branch = '' } = {}) {
+export function writeSnapshot(ticketKey, ticket, { profile = 'default', configDir = DEFAULT_CONFIG_DIR, fsModule = fsDefault, branch = '', fields = snapshotFields(ticket) } = {}) {
   assertSafe(profile, 'profile name');
   assertSafe(ticketKey, 'ticket key');
   const dir = join(configDir, 'drift', profile);
   fsModule.mkdirSync(dir, { recursive: true });
-  const desc = ticket.fields?.description ?? '';
-  const descriptionHash = createHash('sha256').update(desc).digest('hex');
-  const requirements = extractRequirements(desc);
   const snapshot = {
     fetchedAt: new Date().toISOString(),
     branch,
-    status: ticket.fields?.status?.name ?? '',
-    descriptionHash,
-    requirements,
+    ...fields,
   };
   fsModule.writeFileSync(join(dir, `${ticketKey}.json`), JSON.stringify(snapshot, null, 2), 'utf8');
 }
 
 /**
+ * Snapshots written before backlog #74 always hold an empty status and the
+ * empty-string hash: the old code read a `fields` key the ticket never had.
+ * They carry no information, so comparing against one only invents drift.
+ * @param {{ status?: string, descriptionHash?: string }} snapshot
+ * @returns {boolean}
+ */
+function isLegacyEmptySnapshot(snapshot) {
+  return snapshot.status === '' && snapshot.descriptionHash === EMPTY_TEXT_HASH;
+}
+
+/**
  * Compare current ticket fields against a prior snapshot.
  * @param {{ status: string, descriptionHash: string, requirements: string[] }} current
- * @param {object|null} prior  Snapshot object, or null if no prior snapshot exists.
+ * @param {object|null} prior  Snapshot object, or null if none exists. A legacy empty snapshot counts as none.
  * @returns {{ drifted: boolean, changes: string[] }}
  */
 export function detectDrift(current, prior) {
-  if (!prior) return { drifted: false, changes: [] };
+  if (!prior || isLegacyEmptySnapshot(prior)) return { drifted: false, changes: [] };
 
   const changes = [];
 
@@ -114,7 +147,8 @@ export function detectDrift(current, prior) {
 export function formatDriftWarning(ticketKey, changes) {
   const lines = [`  \u26a0  ${ticketKey} spec drift detected:`];
   for (const change of changes) {
-    lines.push(`  \u2022 ${change}`);
+    // Change text quotes ticket fields (status names), which are untrusted terminal input.
+    lines.push(`  \u2022 ${singleLine(change, MAX_CHANGE_LENGTH)}`);
   }
   return lines.join('\n') + '\n';
 }
