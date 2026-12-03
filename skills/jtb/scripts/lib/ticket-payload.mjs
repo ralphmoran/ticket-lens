@@ -4,7 +4,8 @@
 
 // Console API limits for a pushed ticket (PushRequest.php: labels max 50, each
 // max 100 characters). Jira allows far more, and one rejected ticket 422s the
-// whole snapshot, so labels are capped before they are sent.
+// whole snapshot, so labels are capped before they are sent. These follow the
+// backend, not the display caps in ticket-brief-fields.mjs, which may differ.
 export const PUSH_MAX_LABELS = 50;
 export const PUSH_MAX_LABEL_LENGTH = 100;
 

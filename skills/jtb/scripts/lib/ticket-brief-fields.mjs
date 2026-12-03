@@ -15,6 +15,8 @@
 import { escapeLeadingHeading } from './config.mjs';
 import { sanitizeUntrustedText } from './ansi.mjs';
 
+// Display caps: how much of a ticket's labels a brief shows. A presentation choice.
+// They equal the push caps in ticket-payload.mjs today, but the two may differ.
 export const MAX_LABELS = 50;
 export const MAX_LABEL_LENGTH = 100;
 export const MAX_PHRASE_LENGTH = 100;

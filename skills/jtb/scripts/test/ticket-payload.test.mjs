@@ -33,3 +33,11 @@ describe('buildTicketPayload — labels', () => {
     assert.deepEqual(payloadFor({ labels: ['ok', '', null, 42, { name: 'x' }] }).labels, ['ok']);
   });
 });
+
+describe('push label caps (backlog #66, ROADMAP 87)', () => {
+  it('LOCK: the caps equal the Console API limits in PushRequest.php (correctness)', () => {
+    // tickets.*.labels max:50 and tickets.*.labels.* max:100. Change these only with the backend.
+    assert.equal(PUSH_MAX_LABELS, 50);
+    assert.equal(PUSH_MAX_LABEL_LENGTH, 100);
+  });
+});

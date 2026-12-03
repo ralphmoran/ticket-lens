@@ -249,3 +249,11 @@ describe('blockText — control characters (#62 review)', () => {
     assert.doesNotMatch(blockText('x\n\u0007## Recall'), /^## Recall/m);
   });
 });
+
+describe('display label caps (backlog #66, ROADMAP 87)', () => {
+  it('LOCK: a brief shows at most 50 labels of 100 characters, as before (correctness)', () => {
+    // Display caps are a presentation choice. They equal the push caps today and may differ later.
+    assert.equal(MAX_LABELS, 50);
+    assert.equal(MAX_LABEL_LENGTH, 100);
+  });
+});
