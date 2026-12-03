@@ -588,22 +588,14 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Wanted: derive one from the other, or a comment saying they may differ.
     - Low priority; no user-visible change.
 
-67. **Escape raw ticket text in `pr review` and `handoff`.** Filed 2026-11-11, ROADMAP 88.
-    - Origin: adversarial check of #62, scenario 5.
-    - `pr-review-assembler.mjs:144` prints `ticket.summary` raw after `#### `.
-    - `handoff-assembler.mjs:67-115` prints summary, description, comment authors and bodies raw into the AI prompt.
-    - Proven 2026-11-10: 2 forged lines in review context, 4 in handoff input.
-    - Open: fix with #63, or per field with `singleLine` and `blockText`.
+67. **Harden `pr review` and `handoff` input handling.** Filed 2026-11-11, ROADMAP 88.
+    - Details kept local.
 
-68. **Attachment download log prints raw filenames.** Filed 2026-11-11, ROADMAP 89.
-    - `attachment-downloader.mjs:115` passes `a.filename` raw to `onProgress`, which writes to stderr.
-    - Proven 2026-11-10: a filename holding a newline and `## Recall` prints a real `## Recall` line.
-    - Check every other `onProgress` message in that file.
+68. **Harden attachment download output.** Filed 2026-11-11, ROADMAP 89.
+    - Details kept local.
 
-69. **Remaining raw text: `pr` evidence and commit lines, pruner separator.** Filed 2026-11-11, ROADMAP 90.
-    - `pr-assembler.mjs:63` prints compliance `evidence` raw; `:136` prints commit-message lines raw.
-    - `budget-pruner.mjs:84,238` split comment blocks on a blank line, `---`, blank line; a comment body holding it forges a boundary.
-    - Impact: pruning can drop real comments. Check what feeds `evidence` first.
+69. **Harden `pr` and budget pruner text handling.** Filed 2026-11-11, ROADMAP 90.
+    - Details kept local.
 
 70. **Bulk-set an epic (parent) on many tickets.** Filed 2026-11-11, ROADMAP 91.
     - Origin: user request.
