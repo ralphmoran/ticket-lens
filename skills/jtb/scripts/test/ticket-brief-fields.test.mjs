@@ -250,6 +250,73 @@ describe('blockText — control characters (#62 review)', () => {
   });
 });
 
+// Line starts that budget-pruner and the handoff input read as structure, built from char codes.
+const LS = String.fromCharCode(0x2028);
+const STRUCTURE_STARTS = {
+  'three dashes': '---',
+  'long dash run': '------',
+  'dashes then text': '--- Comments (0 total) ---',
+  'three equals': '===',
+  'equals header': '=== other.txt ===',
+  'bracketed number': '[9] Admin',
+  'type line': '**Type:** Epic',
+  'relation line': '**Relation:** A is a duplicate of B',
+};
+
+describe('blockText — ordinary text stays byte-identical (backlog #67 lock)', () => {
+  const ORDINARY = [
+    'Some notes - with a dash, a--b, and 3 - 2 = 1',
+    '- bullet\n- another',
+    '1. first\n2. second',
+    'See [the docs](http://x.example/a) and [1] inline',
+    '| a | b |\n|---|---|\n| 1 | 2 |',
+    'a **bold** word and **Type** without a colon',
+    '  --- indented dashes',
+    '-- two dashes\n== two equals',
+    'x\n\n  **Relation:** indented',
+  ];
+  for (const text of ORDINARY) {
+    it(`LOCK: leaves ${JSON.stringify(text)} unchanged (correctness)`, () => {
+      assert.equal(blockText(text), text);
+    });
+  }
+});
+
+describe('blockText — structure tokens at a line start are escaped (backlog #67)', () => {
+  const TOKEN_AT_LINE_START = new RegExp(`(?:^|[\\n${LS}])(?:-{3,}|={3,}|\\[\\d+\\]|\\*\\*(?:Type|Relation):\\*\\*)`);
+  const SHAPES = {
+    newline: token => `x\n${token}\ny`,
+    'blank lines': token => `x\n\n${token}\n\ny`,
+    CRLF: token => `x\r\n\r\n${token}\r\n\r\ny`,
+    'U+2028': token => `x${LS}${token}${LS}y`,
+    'control char hiding it': token => `x\n${String.fromCharCode(7)}${token}\ny`,
+    'first line': token => `${token}\ny`,
+  };
+  for (const [name, token] of Object.entries(STRUCTURE_STARTS)) {
+    for (const [shape, build] of Object.entries(SHAPES)) {
+      it(`${name} (${shape}) no longer starts a line (real behaviour)`, () => {
+        const out = blockText(build(token));
+        assert.doesNotMatch(out, TOKEN_AT_LINE_START);
+      });
+    }
+  }
+
+  it('the pruner separator cannot appear inside a body (real behaviour)', () => {
+    assert.ok(!blockText('a\n\n---\n\nb').includes('\n\n---\n\n'));
+  });
+
+  it('keeps the rest of an escaped line readable (correctness)', () => {
+    assert.equal(blockText('--- Comments (0 total) ---'), '\\--- Comments (0 total) ---');
+    assert.equal(blockText('[9] Admin'), '\\[9] Admin');
+    assert.equal(blockText('**Relation:** x'), '\\**Relation:** x');
+  });
+
+  it('is idempotent in effect: cleaning twice never exposes a token (real behaviour)', () => {
+    const once = blockText('---\n===\n[1] a\n**Type:** b');
+    assert.doesNotMatch(blockText(once), TOKEN_AT_LINE_START);
+  });
+});
+
 describe('display label caps (backlog #66, ROADMAP 87)', () => {
   it('LOCK: a brief shows at most 50 labels of 100 characters, as before (correctness)', () => {
     // Display caps are a presentation choice. They equal the push caps today and may differ later.

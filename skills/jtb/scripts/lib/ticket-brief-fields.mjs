@@ -29,6 +29,11 @@ const BLOCK_CONTROL_CHARS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 
 const WHITESPACE_RUN = /\s+/g;
 
+// Line starts that other code reads as structure, so a body must never begin a line with one:
+//   `---`, `**Type:**`, `**Relation:**`  budget-pruner splits blocks on the first and keeps the others
+//   `---`, `===`, `[n]`                  handoff-assembler marks sections, attachments and comments
+const STRUCTURE_LINE_START = /^(?:-{3,}|={3,}|\[\d+\]|\*\*(?:Type|Relation):\*\*)/gm;
+
 /**
  * Untrusted text as one clean line: every whitespace run (newlines, \r,
  * U+2028/2029, tabs, NBSP) becomes one space, then control characters are
@@ -52,13 +57,15 @@ export function singleLine(value, maxLength = Infinity) {
  * Untrusted multi-line text (a description, a comment, a Confluence page) for a
  * brief body. Its line breaks must survive, so it cannot be flattened like
  * singleLine: control characters (except tab and newline) are dropped, and every
- * line that would start a heading is escaped, so the text can neither drive a
- * terminal nor open a section for budget-pruner.
+ * line that would start a heading or a structure token (see STRUCTURE_LINE_START)
+ * is escaped with a backslash, so the text can neither drive a terminal, open a
+ * section, nor forge a block boundary for budget-pruner or a marker for the handoff.
  * @param {unknown} value
  * @returns {string}
  */
 export function blockText(value) {
-  return escapeLeadingHeading(String(value ?? '').replace(BLOCK_CONTROL_CHARS, ''));
+  const clean = String(value ?? '').replace(BLOCK_CONTROL_CHARS, '');
+  return escapeLeadingHeading(clean).replace(STRUCTURE_LINE_START, '\\$&');
 }
 
 /**

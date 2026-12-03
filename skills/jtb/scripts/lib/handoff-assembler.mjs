@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
+import { singleLine, blockText, dateOnly } from './ticket-brief-fields.mjs';
 
 export const HANDOFF_PROMPT = `Build a structured handoff brief from this Jira ticket.
 The developer receiving this ticket has never seen it before — they need to get up to speed immediately.
@@ -67,16 +68,19 @@ export function readTextAttachments(localAttachments = []) {
 export function buildHandoffInput(ticket) {
   const lines = [];
 
-  const summary = ticket.summary ?? '(no summary)';
-  lines.push(`Ticket: ${ticket.key} — ${summary}`);
-  lines.push(`Status: ${ticket.status ?? 'Unknown'}`);
-  lines.push(`Assignee: ${ticket.assignee ?? 'Unassigned'}`);
-  if (ticket.reporter) lines.push(`Reporter: ${ticket.reporter}`);
+  // The input is plain text with markers (`--- X ---`, `=== file ===`, `[n] author`, `### page`).
+  // One-line fields go through singleLine and bodies through blockText, so no external
+  // text can start a line with a marker of its own.
+  const summary = singleLine(ticket.summary ?? '(no summary)');
+  lines.push(`Ticket: ${singleLine(ticket.key)} — ${summary}`);
+  lines.push(`Status: ${singleLine(ticket.status ?? 'Unknown')}`);
+  lines.push(`Assignee: ${singleLine(ticket.assignee ?? 'Unassigned')}`);
+  if (ticket.reporter) lines.push(`Reporter: ${singleLine(ticket.reporter)}`);
   lines.push('');
 
   if (ticket.description) {
     lines.push('--- Description ---');
-    lines.push(ticket.description.replace(/\r/g, ''));
+    lines.push(blockText(ticket.description));
     lines.push('');
   }
 
@@ -84,8 +88,8 @@ export function buildHandoffInput(ticket) {
     lines.push(`--- Confluence Pages (${ticket.confluencePages.length}) ---`);
     for (const p of ticket.confluencePages) {
       lines.push('');
-      lines.push(`### ${p.title ?? p.url}`);
-      if (p.text) lines.push(p.text);
+      lines.push(`### ${singleLine(p.title ?? p.url)}`);
+      if (p.text) lines.push(blockText(p.text));
     }
     lines.push('');
   }
@@ -95,8 +99,8 @@ export function buildHandoffInput(ticket) {
     lines.push(`--- Attached Documents (${textAttachments.length} text-readable) ---`);
     for (const { filename, content } of textAttachments) {
       lines.push('');
-      lines.push(`=== ${filename} ===`);
-      lines.push(content);
+      lines.push(`=== ${singleLine(filename)} ===`);
+      lines.push(blockText(content));
     }
     lines.push('');
   }
@@ -109,10 +113,10 @@ export function buildHandoffInput(ticket) {
   } else {
     for (let i = 0; i < comments.length; i++) {
       const c = comments[i];
-      const dateStr = c.created ? c.created.slice(0, 10) : 'unknown date';
+      const dateStr = dateOnly(c.created, 'unknown date');
       lines.push('');
-      lines.push(`[${i + 1}] ${c.author ?? 'Unknown'} — ${dateStr}`);
-      lines.push(c.body ?? '');
+      lines.push(`[${i + 1}] ${singleLine(c.author ?? 'Unknown')} — ${dateStr}`);
+      lines.push(blockText(c.body));
     }
   }
 

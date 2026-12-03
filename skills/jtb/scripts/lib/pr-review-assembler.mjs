@@ -6,6 +6,7 @@
 
 import { analyzeDiff } from './diff-analyzer.mjs';
 import { extractRequirements } from './requirement-extractor.mjs';
+import { singleLine } from './ticket-brief-fields.mjs';
 
 const TICKET_KEY_RE = /\b([A-Z][A-Z0-9]+-\d+)\b/g;
 
@@ -40,7 +41,7 @@ function buildChangedFilesSection(diff) {
   }
   if (files.length === 0) return '';
   const lines = ['', `### Changed files (${files.length})`];
-  for (const f of files) lines.push(`- ${f}`);
+  for (const f of files) lines.push(`- ${singleLine(f)}`);
   return lines.join('\n');
 }
 
@@ -75,14 +76,14 @@ function buildCoverageSections(tickets, diff, extractRequirementsFn, analyzeDiff
 
   const lines = ['', '### Requirements coverage'];
   for (const { ticket, results, coveragePercent } of coverageEntries) {
-    lines.push('', `#### ${ticket.key} (${coveragePercent}%)`);
+    lines.push('', `#### ${singleLine(ticket.key)} (${coveragePercent}%)`);
     for (const r of results) {
       if (r.status === 'NOT_FOUND') {
-        lines.push(`- ✖ ${r.requirement}`);
+        lines.push(`- ✖ ${singleLine(r.requirement)}`);
       } else {
-        const loc = r.evidence ? ` — ${r.evidence}` : '';
+        const loc = r.evidence ? ` — ${singleLine(r.evidence)}` : '';
         const mark = r.status === 'FOUND' ? '✔' : '~';
-        lines.push(`- ${mark} ${r.requirement}${loc}`);
+        lines.push(`- ${mark} ${singleLine(r.requirement)}${loc}`);
       }
     }
   }
@@ -90,8 +91,8 @@ function buildCoverageSections(tickets, diff, extractRequirementsFn, analyzeDiff
   if (focusEntries.length > 0) {
     lines.push('', '### Review focus');
     for (const { ticket, uncovered } of focusEntries) {
-      lines.push('', `#### ${ticket.key} — uncovered requirements`);
-      for (const req of uncovered) lines.push(`- ${req}`);
+      lines.push('', `#### ${singleLine(ticket.key)} — uncovered requirements`);
+      for (const req of uncovered) lines.push(`- ${singleLine(req)}`);
     }
   }
 
@@ -141,11 +142,11 @@ export async function assemblePrReview({
     lines.push('', '### Ticket context');
     for (const ticket of tickets) {
       const reqs = extractRequirementsFn(ticket.description ?? '');
-      lines.push('', `#### ${ticket.key}: ${ticket.summary ?? ''}`);
+      lines.push('', `#### ${singleLine(ticket.key)}: ${singleLine(ticket.summary)}`);
       if (reqs.length === 0) {
         lines.push('_No requirements found._');
       } else {
-        for (const req of reqs) lines.push(`- ${req}`);
+        for (const req of reqs) lines.push(`- ${singleLine(req)}`);
       }
     }
 
