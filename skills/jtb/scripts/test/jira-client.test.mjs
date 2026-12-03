@@ -2317,3 +2317,60 @@ describe('normalizeTicket — one-line fields cleaned once here (#63)', () => {
     assert.equal(t.summary, clean('summary'));
   });
 });
+
+describe('fetchTicket — fields opt (backlog #65, ROADMAP 86)', () => {
+  const ENV = { JIRA_BASE_URL: 'https://jira.example.com', JIRA_EMAIL: 'u@e.com', JIRA_API_TOKEN: 'tok' };
+  const linkOnly = {
+    key: 'PROJ-1',
+    fields: { issuelinks: [{ type: { name: 'Blocks', inward: 'is blocked by', outward: 'blocks' }, outwardIssue: { key: 'PROJ-2', fields: { summary: 'Target', status: { name: 'Open' }, issuetype: { name: 'Task' } } } }] },
+  };
+
+  const urlFor = async (opts = {}, body = linkOnly) => {
+    let url = '';
+    await fetchTicket('PROJ-1', { env: ENV, depth: 0, fetcher: async (u) => { url = u; return { ok: true, json: async () => body }; }, ...opts });
+    return url;
+  };
+
+  it('LOCK: with no options the request is the bare issue URL (correctness)', async () => {
+    assert.equal(await urlFor(), 'https://jira.example.com/rest/api/2/issue/PROJ-1');
+  });
+
+  it('LOCK: expandChangelog alone still sends exactly ?expand=changelog (correctness)', async () => {
+    assert.equal(await urlFor({ expandChangelog: true }), 'https://jira.example.com/rest/api/2/issue/PROJ-1?expand=changelog');
+  });
+
+  it('LOCK: a response with only issuelinks normalizes without throwing; absent fields stay empty (correctness)', async () => {
+    const ticket = normalizeTicket(linkOnly);
+    assert.equal(ticket.linkedIssues.length, 1);
+    assert.equal(ticket.linkedIssues[0].key, 'PROJ-2');
+    assert.ok(ticket.summary == null, 'absent summary is empty, never an invented value');
+    assert.ok(ticket.status == null, 'absent status is empty, never an invented value');
+    assert.equal(ticket.description, null);
+    assert.deepEqual(ticket.comments, []);
+    assert.deepEqual(ticket.attachments, []);
+    assert.deepEqual(ticket.labels, []);
+  });
+
+  it('LOCK: fetchTicket on an issuelinks-only response returns the links at depth 0 (correctness)', async () => {
+    const ticket = await fetchTicket('PROJ-1', { env: ENV, depth: 0, fetcher: async () => ({ ok: true, json: async () => linkOnly }) });
+    assert.equal(ticket.linkedIssues[0].linkPhrase, 'blocks');
+  });
+
+  it('RED: fields=issuelinks is sent as a query parameter (correctness)', async () => {
+    assert.equal(await urlFor({ fields: 'issuelinks' }), 'https://jira.example.com/rest/api/2/issue/PROJ-1?fields=issuelinks');
+  });
+
+  it('RED: fields and expandChangelog are both sent, each once (correctness)', async () => {
+    assert.equal(await urlFor({ fields: 'issuelinks', expandChangelog: true }), 'https://jira.example.com/rest/api/2/issue/PROJ-1?expand=changelog&fields=issuelinks');
+  });
+
+  it('LOCK: an empty fields value sends no fields parameter (correctness)', async () => {
+    assert.equal(await urlFor({ fields: '' }), 'https://jira.example.com/rest/api/2/issue/PROJ-1');
+  });
+
+  it('RED: a fields value is encoded, so it cannot add query parameters (correctness)', async () => {
+    const url = await urlFor({ fields: 'issuelinks&expand=changelog' });
+    assert.equal(new URL(url).searchParams.get('fields'), 'issuelinks&expand=changelog');
+    assert.equal(new URL(url).searchParams.get('expand'), null);
+  });
+});

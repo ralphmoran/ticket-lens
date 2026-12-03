@@ -1,4 +1,4 @@
-import { describe, it, beforeEach, afterEach } from 'node:test';
+import { describe, it, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1144,6 +1144,57 @@ describe('createJiraAdapter — Epic Name', () => {
       await adapter.createTicket({ project: 'TEST', type: 'Epic', summary: 'x' });
       await adapter.updateFields('TEST-5', { epicName: 'y' });
       assert.equal(t.lookups(), 1);
+    });
+  });
+});
+
+describe('createJiraAdapter — getStoredLink read-back request (backlog #65, ROADMAP 86)', () => {
+  const linkOnly = {
+    key: 'TEST-1',
+    fields: { issuelinks: [{ type: { name: 'Blocks', inward: 'is blocked by', outward: 'blocks' }, outwardIssue: { key: 'TEST-2', fields: { summary: 'Target', status: { name: 'Open' }, issuetype: { name: 'Task' } } } }] },
+  };
+
+  function adapterWithCalls(calls) {
+    const fetcher = async (url) => { calls.push(url); return { ok: true, status: 200, json: async () => linkOnly }; };
+    return createJiraAdapter(CONN, { fetcher });
+  }
+
+  it('RED: asks Jira for issuelinks only, in one request (correctness)', async () => {
+    const calls = [];
+    const result = await adapterWithCalls(calls).getStoredLink('TEST-1', 'TEST-2', 'Blocks');
+    assert.deepEqual(calls, ['https://jira.example.com/rest/api/2/issue/TEST-1?fields=issuelinks']);
+    assert.deepEqual(result, { sentence: 'TEST-1 blocks TEST-2' });
+  });
+
+  it('RED: a caller cannot widen the read back to more fields or more depth (correctness)', async () => {
+    const calls = [];
+    await adapterWithCalls(calls).getStoredLink('TEST-1', 'TEST-2', 'Blocks', { fields: 'summary,description', depth: 3, expandChangelog: true });
+    assert.equal(calls.length, 1);
+    assert.equal(new URL(calls[0]).searchParams.get('fields'), 'issuelinks');
+  });
+
+  describe('timeout', () => {
+    let timeoutCalls;
+    beforeEach(() => {
+      timeoutCalls = [];
+      const original = AbortSignal.timeout.bind(AbortSignal);
+      mock.method(AbortSignal, 'timeout', (ms) => { timeoutCalls.push(ms); return original(ms); });
+    });
+    afterEach(() => mock.restoreAll());
+
+    it('RED: the read back is bounded to 5000 ms, below the 10 s default (correctness)', async () => {
+      await adapterWithCalls([]).getStoredLink('TEST-1', 'TEST-2', 'Blocks');
+      assert.deepEqual(timeoutCalls, [5000]);
+    });
+
+    it('RED: a caller can still choose its own timeout (correctness)', async () => {
+      await adapterWithCalls([]).getStoredLink('TEST-1', 'TEST-2', 'Blocks', { timeoutMs: 123 });
+      assert.deepEqual(timeoutCalls, [123]);
+    });
+
+    it('LOCK: other adapter reads keep the 10 s default (correctness)', async () => {
+      await adapterWithCalls([]).fetchTicket('TEST-1', { depth: 0 });
+      assert.deepEqual(timeoutCalls, [10_000]);
     });
   });
 });

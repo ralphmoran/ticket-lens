@@ -833,13 +833,18 @@ export async function createIssue({ project, type, summary, description, extraFi
 }
 
 export async function fetchTicket(ticketKey, opts = {}) {
-  const { env = process.env, fetcher = globalThis.fetch, lookup = defaultLookupFor(fetcher), depth = 1, apiVersion = 2, timeoutMs = 10_000, expandChangelog = false, allowPrivateIp = false, _visited = new Set(), _currentDepth = 0 } = opts;
+  const { env = process.env, fetcher = globalThis.fetch, lookup = defaultLookupFor(fetcher), depth = 1, apiVersion = 2, timeoutMs = 10_000, expandChangelog = false, fields = '', allowPrivateIp = false, _visited = new Set(), _currentDepth = 0 } = opts;
   validateBaseUrl(env.JIRA_BASE_URL, allowPrivateIp);
   const baseUrl = env.JIRA_BASE_URL.replace(/\/$/, '');
   const headers = { ...buildAuthHeader(env), 'Content-Type': 'application/json' };
 
-  const expand = expandChangelog ? '?expand=changelog' : '';
-  const url = `${baseUrl}/rest/api/${apiVersion}/issue/${encodeURIComponent(ticketKey)}${expand}`;
+  // `fields` (e.g. 'issuelinks') asks Jira for only those fields; a ticket read that way
+  // lacks the rest, and so do any linked tickets fetched at depth > 0.
+  const query = new URLSearchParams();
+  if (expandChangelog) query.set('expand', 'changelog');
+  if (fields) query.set('fields', fields);
+  const queryString = query.toString();
+  const url = `${baseUrl}/rest/api/${apiVersion}/issue/${encodeURIComponent(ticketKey)}${queryString ? `?${queryString}` : ''}`;
   const fetchOpts = { headers };
   if (timeoutMs) fetchOpts.signal = AbortSignal.timeout(timeoutMs);
   const response = await guardedFetch(url, fetchOpts, { fetcher, lookup, allowPrivateIp });

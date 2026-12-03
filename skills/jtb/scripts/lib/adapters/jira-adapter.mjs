@@ -8,6 +8,9 @@ import { buildJiraEnv } from '../config.mjs';
 import { tokenize } from '../duplicate-scorer.mjs';
 import { relationText } from '../ticket-brief-fields.mjs';
 
+// Read-back of a link that is already written: wait less than the 10 s default of other reads.
+const READ_BACK_TIMEOUT_MS = 5000;
+
 /**
  * Finds the option in a fresh transitions list matching a caller-given
  * target — by id (exact) or by name/to-name (case-insensitive). Never
@@ -220,13 +223,16 @@ export function createJiraAdapter(conn, { fetcher = globalThis.fetch } = {}) {
      * Reads a link back from Jira after linkTo() wrote it. What Jira stored is
      * ground truth, unlike the type list linkTo() resolved from: backlog #31's
      * link looked right in code and tests and was still stored backwards.
-     * depth: 0 fetches only the source ticket, never the tickets it links to.
-     * A failed read throws; the caller must not let that undo the write.
+     * Asks Jira for the `issuelinks` field only, at depth 0: no description,
+     * comments or attachments, and never the tickets it links to. The write is
+     * already done, so the read is capped at READ_BACK_TIMEOUT_MS; a caller's
+     * `timeoutMs` still wins. A failed read throws; the caller must not let
+     * that undo the write.
      * @returns {Promise<{ sentence: string } | null>} e.g. "PROJ-1 blocks PROJ-2",
      *   or null when no link of that type to targetKey (with a phrase) is found
      */
     async getStoredLink(sourceKey, targetKey, typeName, opts = {}) {
-      const source = await fetchTicket(sourceKey, { ...base, ...opts, depth: 0 });
+      const source = await fetchTicket(sourceKey, { ...base, timeoutMs: READ_BACK_TIMEOUT_MS, ...opts, depth: 0, fields: 'issuelinks', expandChangelog: false });
       const wanted = typeName.toLowerCase();
       // Every direction: a reverse link of the same type may already exist, and
       // showing only one of them could pass the wrong one off as the new link.
