@@ -539,8 +539,7 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Also done: `singleLine` is idempotent; rule matching compares both sides on one line.
     - Also done: filename helper maps empty and dot-only names to `_`.
     - Decided 2026-12-01: renderers keep their own cleaning.
-    - Covers the one-line fields in #67 and the filename log lines in #68.
-    - Still open there: bodies and `err.message`.
+    - Follow-ups #67 to #69 stay open. Details kept local.
     - Tests: `ticket-clean.test.mjs` plus lock tests; full suite 4916, 0 fail.
     - Origin: altitude review of #59/#60; render-time cleaning is easy to forget per field.
     - Today: `normalizeTicket` and the GitHub and Linear adapters pass labels, phrases, summaries through raw.
