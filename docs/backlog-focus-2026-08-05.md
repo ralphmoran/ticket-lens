@@ -533,7 +533,7 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Severity: HIGH. Proposed tier: Free (reads).
 
 63. ~~**Clean untrusted ticket text once, at the normalize boundary.**~~ DONE 2026-12-01.
-    - Commit `ticket-lens@71cda09`: local, not pushed. Filed 2026-11-09, ROADMAP 84.
+    - Commit `ticket-lens@71cda09`: on `origin/main`. Filed 2026-11-09, ROADMAP 84.
     - Done: one-line fields cleaned at normalize for Jira, GitHub and Linear, and on cache read.
     - Done: new `ticket-clean.mjs` holds the field list; bodies, keys and account ids stay as sent.
     - Also done: `singleLine` is idempotent; rule matching compares both sides on one line.
@@ -601,7 +601,7 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Open: Linear `parentId`; tier; child cap; refuse sub-tasks and a child that already has that parent.
 
 74. ~~**Spec-drift snapshots store an empty status and hash, so drift never fires.**~~ DONE 2026-12-01.
-    - Commit `ticket-lens@4ef421e`: local, not pushed. Filed 2026-11-23, ROADMAP 95.
+    - Commit `ticket-lens@4ef421e`: on `origin/main`. Filed 2026-11-23, ROADMAP 95.
     - Done: `snapshotFields` reads normalized `status` and `description`; writer and compare share it.
     - Also done: warning lines are single-line and capped at 200 characters.
     - Tests: `fetch-ticket-drift.test.mjs` runs `run()`; unit fixtures use the normalized shape.
