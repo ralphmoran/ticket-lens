@@ -599,3 +599,142 @@ describe('sanitizeFilename — never names a directory (#63)', () => {
     }
   });
 });
+
+// ─── backlog #68: external text cannot forge a log line or leave the cache ───
+
+const ESC = String.fromCharCode(27);
+const BEL = String.fromCharCode(7);
+const LS = String.fromCharCode(0x2028);
+const FORGED_LINE = new RegExp(`(?:^|[\\n${LS}])## (?:Recall|Forged)`);
+const CONTROL_BYTES = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
+const NAME_SHAPES = {
+  newline: 'a.txt\n## Forged\nb',
+  CRLF: 'a.txt\r\n## Forged\r\nb',
+  'U+2028': `a.txt${LS}## Forged${LS}b`,
+  'escape sequence': `a${ESC}[2J${ESC}]0;t${BEL}.txt`,
+};
+
+// Runs a download and returns every progress line plus everything written to stderr.
+async function runCapturing(ticket, opts) {
+  const progress = [];
+  const written = [];
+  const original = process.stderr.write;
+  process.stderr.write = (chunk) => { written.push(String(chunk)); return true; };
+  try {
+    const result = await downloadAttachments(ticket, { env: ENV, configDir: tmpDir, onProgress: (m) => progress.push(m), ...opts });
+    return { result, progress, written };
+  } finally {
+    process.stderr.write = original;
+  }
+}
+
+describe('downloadAttachments — progress lines for ordinary names are unchanged (backlog #68 lock)', () => {
+  it('LOCK: download, cached, skipped and blocked lines keep their wording (correctness)', async () => {
+    const ok = makeAttachment({ filename: 'spec.txt', content: 'https://jira.example.com/a' });
+    const big = makeAttachment({ filename: 'big.zip', size: 20 * 1024 * 1024, content: 'https://jira.example.com/b' });
+    const away = makeAttachment({ filename: 'away.txt', content: 'https://evil.example.org/c' });
+    const first = await runCapturing(makeTicket([ok, big, away]), { fetcher: makeFetcher() });
+    assert.deepEqual(first.progress, [
+      '  skipped   big.zip (20.0MB — exceeds 10 MB limit)',
+      '  blocked   away.txt (cross-origin URL rejected)',
+      '  download  spec.txt',
+    ]);
+    const second = await runCapturing(makeTicket([ok]), { fetcher: makeFetcher() });
+    assert.deepEqual(second.progress, ['  cached    spec.txt']);
+  });
+
+  it('LOCK: a failed download warns with the filename and the reason (correctness)', async () => {
+    const { written } = await runCapturing(makeTicket([makeAttachment({ filename: 'spec.txt' })]), { fetcher: makeFetcher(403) });
+    assert.deepEqual(written, ['  warning: failed to download spec.txt: HTTP 403 (Error)\n']);
+  });
+
+  it('LOCK: a dot-only name still lands inside the ticket folder (correctness)', async () => {
+    const { result } = await runCapturing(makeTicket([makeAttachment({ filename: '..' })]), { fetcher: makeFetcher() });
+    assert.equal(path.dirname(result[0].localPath), path.join(tmpDir, 'cache', 'TEST-1'));
+  });
+});
+
+describe('downloadAttachments — a filename cannot forge a log line (backlog #68)', () => {
+  const cases = {
+    'download line': (name) => ({ ticket: makeTicket([makeAttachment({ filename: name })]), opts: { fetcher: makeFetcher() } }),
+    'skipped line': (name) => ({ ticket: makeTicket([makeAttachment({ filename: name, size: 20 * 1024 * 1024 })]), opts: { fetcher: makeFetcher() } }),
+    'blocked line': (name) => ({ ticket: makeTicket([makeAttachment({ filename: name, content: 'https://evil.example.org/x' })]), opts: { fetcher: makeFetcher() } }),
+    'warning line': (name) => ({ ticket: makeTicket([makeAttachment({ filename: name })]), opts: { fetcher: makeFetcher(500) } }),
+  };
+  for (const [line, build] of Object.entries(cases)) {
+    for (const [shape, name] of Object.entries(NAME_SHAPES)) {
+      it(`${line} (${shape}) stays one clean line (real behaviour)`, async () => {
+        const { ticket, opts } = build(name);
+        const { progress, written } = await runCapturing(ticket, opts);
+        const all = [...progress, ...written].join('\n');
+        assert.doesNotMatch(all, FORGED_LINE);
+        assert.doesNotMatch(all.replace(/\n$/, ''), CONTROL_BYTES);
+      });
+    }
+  }
+
+  it('a cached line cleans the name too (real behaviour)', async () => {
+    const ticket = makeTicket([makeAttachment({ filename: 'a.txt\n## Forged' })]);
+    await runCapturing(ticket, { fetcher: makeFetcher() });
+    const { progress } = await runCapturing(ticket, { fetcher: makeFetcher() });
+    assert.equal(progress.length, 1);
+    assert.match(progress[0], /^ {2}cached {4}/);
+    assert.doesNotMatch(progress.join('\n'), FORGED_LINE);
+  });
+});
+
+describe('downloadAttachments — a server reason phrase cannot drive the terminal (backlog #68)', () => {
+  const hostileFetcher = (statusText) => async () => ({ ok: false, status: 404, statusText, arrayBuffer: async () => new ArrayBuffer(0) });
+
+  it('cleans the reason in the warning and in the stored error (real behaviour)', async () => {
+    const { written, result } = await runCapturing(makeTicket([makeAttachment()]), { fetcher: hostileFetcher(`Gone${ESC}[2J${BEL}\n## Forged`) });
+    assert.doesNotMatch(written.join('').replace(/\n$/, ''), CONTROL_BYTES);
+    assert.doesNotMatch(written.join(''), FORGED_LINE);
+    assert.doesNotMatch(result[0].error, CONTROL_BYTES);
+    assert.ok(result[0].error.includes('404'));
+  });
+
+  it('caps a very long reason (real behaviour)', async () => {
+    const { written } = await runCapturing(makeTicket([makeAttachment()]), { fetcher: hostileFetcher('x'.repeat(5000)) });
+    assert.ok(written.join('').length < 400);
+  });
+
+  it('cleans the reason of a real HTTP response, not only a mocked one (real behaviour)', async () => {
+    const net = await import('node:net');
+    const server = net.createServer((socket) => {
+      socket.once('data', () => socket.end(`HTTP/1.1 404 Gone${ESC}[2Jx\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const origin = `http://127.0.0.1:${server.address().port}`;
+      const ticket = makeTicket([makeAttachment({ content: `${origin}/a.png` })]);
+      const { written } = await runCapturing(ticket, { env: { JIRA_BASE_URL: origin, JIRA_PAT: 'tok' }, fetcher: globalThis.fetch, allowPrivateIp: true });
+      assert.match(written.join(''), /failed to download/);
+      assert.doesNotMatch(written.join('').replace(/\n$/, ''), CONTROL_BYTES);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+});
+
+describe('downloadAttachments — a ticket key cannot name a path outside the cache (backlog #68)', () => {
+  for (const key of ['../../escape', '../escape', 'a/../../escape', 'A-1/../B-2', 'a/b', '.', '..', '', 'x\u0000y']) {
+    it(`refuses key ${JSON.stringify(key)} and writes nothing outside the cache (real behaviour)`, async () => {
+      const ticket = { key, attachments: [makeAttachment({ filename: 'f.txt' })] };
+      // The config dir is nested so that a path which escapes the cache still lands inside tmpDir.
+      const { result } = await runCapturing(ticket, { fetcher: makeFetcher(), configDir: path.join(tmpDir, 'cfg') });
+      assert.equal(result.length, 1);
+      assert.equal(result[0].localPath, null);
+      assert.equal(result[0].skipReason, 'error');
+      assert.equal(fs.existsSync(path.join(tmpDir, 'escape')), false);
+      assert.equal(fs.existsSync(path.join(tmpDir, 'cfg', 'escape')), false);
+      assert.equal(fs.existsSync(path.join(tmpDir, 'cfg', 'cache', 'B-2')), false);
+      assert.equal(fs.existsSync(path.join(tmpDir, 'cfg', 'cache', 'a')), false);
+    });
+  }
+
+  it('LOCK: an ordinary key keeps its own folder under cache (correctness)', async () => {
+    const { result } = await runCapturing({ key: 'PROJ-12', attachments: [makeAttachment({ filename: 'f.txt' })] }, { fetcher: makeFetcher() });
+    assert.equal(result[0].localPath, path.join(tmpDir, 'cache', 'PROJ-12', 'f.txt'));
+  });
+});

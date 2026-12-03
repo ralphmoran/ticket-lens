@@ -9,8 +9,10 @@ import path from 'node:path';
 import { buildAuthHeader, isSafeRedirectUrl, validateResolvedHost, defaultLookupFor } from './jira-client.mjs';
 import { DEFAULT_CONFIG_DIR } from './config.mjs';
 import { attachmentCapFor } from './attachment-caps.mjs';
+import { singleLine } from './ticket-brief-fields.mjs';
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_REDIRECT_HOPS = 2;
+const MAX_ERROR_TEXT = 200; // a server reason phrase is remote text: one line, capped
 
 /**
  * DNS-validates the initial URL, then follows any redirect chain manually,
@@ -50,6 +52,11 @@ async function followValidatedRedirects(initialUrl, fetcher, lookup, headers, al
   return response;
 }
 
+// True when a ticket key is one plain folder name: no separator, no "." or "..", no NUL.
+function isFolderName(key) {
+  return key !== '' && key !== '.' && key !== '..' && !key.includes('\0') && key === path.basename(key);
+}
+
 /**
  * @param {object} ticket         Normalized ticket (from normalizeTicket)
  * @param {object} opts
@@ -78,7 +85,13 @@ export async function downloadAttachments(ticket, opts = {}) {
   const attachments = (ticket.attachments ?? []).filter(a => a.content);
   if (attachments.length === 0) return [];
 
-  const cacheDir = path.join(configDir, 'cache', ticket.key);
+  // The ticket key names a folder. It comes from the tracker's reply, so a key such as "../../x"
+  // must never move the downloads out of the cache; nothing is created or written in that case.
+  const key = String(ticket.key);
+  if (!isFolderName(key)) {
+    return attachments.map(a => makeResult(a, null, 'error', 'unsafe ticket key'));
+  }
+  const cacheDir = path.join(configDir, 'cache', key);
   fs.mkdirSync(cacheDir, { recursive: true });
 
   const jiraOrigin = env.JIRA_BASE_URL ? new URL(env.JIRA_BASE_URL).origin : null;
@@ -93,9 +106,10 @@ export async function downloadAttachments(ticket, opts = {}) {
 
   for (let i = 0; i < capped.length; i++) {
     const a = capped[i];
+    const shown = singleLine(a.filename); // log lines show the name on one clean line
 
     if (a.size && a.size > MAX_FILE_BYTES) {
-      onProgress?.(`  skipped   ${a.filename} (${formatSize(a.size)} — exceeds 10 MB limit)`);
+      onProgress?.(`  skipped   ${shown} (${formatSize(a.size)} — exceeds 10 MB limit)`);
       results[i] = makeResult(a, null, 'too-large', null);
       continue;
     }
@@ -103,7 +117,7 @@ export async function downloadAttachments(ticket, opts = {}) {
     const localPath = path.join(cacheDir, sanitizeFilename(a.filename));
 
     if (!noCache && fs.existsSync(localPath)) {
-      onProgress?.(`  cached    ${a.filename}`);
+      onProgress?.(`  cached    ${shown}`);
       results[i] = makeResult(a, localPath, 'cached', null);
       continue;
     }
@@ -112,19 +126,19 @@ export async function downloadAttachments(ticket, opts = {}) {
     let contentOrigin;
     try { contentOrigin = new URL(a.content).origin; } catch { contentOrigin = null; }
     if (!contentOrigin || contentOrigin !== jiraOrigin) {
-      onProgress?.(`  blocked   ${a.filename} (cross-origin URL rejected)`);
+      onProgress?.(`  blocked   ${shown} (cross-origin URL rejected)`);
       results[i] = makeResult(a, null, 'ssrf-blocked', null);
       continue;
     }
 
-    pending.push({ a, localPath, i });
+    pending.push({ a, localPath, i, shown });
   }
 
   // Download pending attachments in parallel batches of 3
   const BATCH = 3;
   for (let b = 0; b < pending.length; b += BATCH) {
-    await Promise.all(pending.slice(b, b + BATCH).map(async ({ a, localPath, i }) => {
-      onProgress?.(`  download  ${a.filename}`);
+    await Promise.all(pending.slice(b, b + BATCH).map(async ({ a, localPath, i, shown }) => {
+      onProgress?.(`  download  ${shown}`);
       try {
         const headers = buildAuthHeader(env);
         const response = await followValidatedRedirects(a.content, fetcher, lookup, headers, allowPrivateIp);
@@ -133,8 +147,9 @@ export async function downloadAttachments(ticket, opts = {}) {
         fs.writeFileSync(localPath, Buffer.from(buffer));
         results[i] = makeResult(a, localPath, null, null);
       } catch (err) {
-        process.stderr.write(`  warning: failed to download ${a.filename}: ${err.message}\n`);
-        results[i] = makeResult(a, null, 'error', err.message);
+        const reason = singleLine(err.message, MAX_ERROR_TEXT);
+        process.stderr.write(`  warning: failed to download ${shown}: ${reason}\n`);
+        results[i] = makeResult(a, null, 'error', reason);
       }
     }));
   }
