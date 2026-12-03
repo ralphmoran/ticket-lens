@@ -550,7 +550,12 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Relates to #62; could replace its per-field fixes for one-line fields.
     - Proposed tier: Free.
 
-64. **One formatter for server error text.** Filed 2026-11-09, ROADMAP 85.
+64. ~~**One formatter for server error text.**~~ DONE 2026-12-02.
+    - Commit `ticket-lens@c18c8e2`: local, not pushed. Filed 2026-11-09, ROADMAP 85.
+    - Done: new `errorText` in `ticket-command.mjs`; one line, no control characters, 200 cap.
+    - Done: used at 11 call sites in that file.
+    - Changed: link read-back reason cap grows from 120 to 200 characters.
+    - Tests: `ticket-command-error-text.test.mjs`, one per print site; full suite 4968, 0 fail.
     - Origin: code review of #59/#60.
     - Today: `echoStoredLink` cleans `err.message` with `singleLine`; other writes print it raw.
     - Raw sites: the other `err.message` writes in `ticket-command.mjs`.
@@ -558,7 +563,14 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Why: server error text is remote input printed to a terminal.
     - Proposed tier: Free.
 
-65. **`ticket_link` read-back should fetch only `issuelinks`.** Filed 2026-11-09, ROADMAP 86.
+65. ~~**`ticket_link` read-back should fetch only `issuelinks`.**~~ DONE 2026-12-02.
+    - Commit `ticket-lens@6695aed`: local, not pushed. Filed 2026-11-09, ROADMAP 86.
+    - Done: `fetchTicket` takes optional `fields`; `getStoredLink` sends `fields=issuelinks` at depth 0.
+    - Done: read-back timeout is 5000 ms; a caller's `timeoutMs` still wins.
+    - Changed: a read slower than 5 s now prints `Could not read the link back`.
+    - Done: lock test for `normalizeTicket` with only `issuelinks`.
+    - Checked on a mock Jira: request shape, slow read, hung read.
+    - Tests: `jira-client.test.mjs`, `jira-adapter.test.mjs`; full suite 4968, 0 fail.
     - Origin: efficiency review of #59.
     - Today: `getStoredLink` uses `fetchTicket` depth 0, downloading description, comments and attachments.
     - It inherits the 10 s default timeout; a slow read delays the reply.
@@ -566,7 +578,11 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Keep `normalizeTicket` safe when `summary` and `status` are absent.
     - Tier: unchanged, Pro command.
 
-66. **Tie display and push label caps to one constant.** Filed 2026-11-09, ROADMAP 87.
+66. ~~**Tie display and push label caps to one constant.**~~ DONE 2026-12-02.
+    - Commit `ticket-lens@d33f98b`: local, not pushed. Filed 2026-11-09, ROADMAP 87.
+    - Decided 2026-12-01: comments, not a shared constant; the caps serve different ends.
+    - Done: both files say the caps may differ.
+    - Tests: value pins for both pairs, 50 and 100; full suite 4968, 0 fail.
     - Origin: reuse and altitude reviews of #60.
     - Today: 50 and 100 appear in `ticket-brief-fields.mjs` (display) and `ticket-payload.mjs` (push).
     - The push pair mirrors the Console limit in `PushRequest.php`; the display pair copied it.
