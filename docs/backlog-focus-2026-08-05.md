@@ -588,13 +588,16 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Wanted: derive one from the other, or a comment saying they may differ.
     - Low priority; no user-visible change.
 
-67. **Harden `pr review` and `handoff` input handling.** Filed 2026-11-11, ROADMAP 88.
+67. ~~**Harden `pr review` and `handoff` input handling.**~~ DONE 2026-12-02.
+    - Commit `ticket-lens@d2a9223`. Filed 2026-11-11, ROADMAP 88.
     - Details kept local.
 
-68. **Harden attachment download output.** Filed 2026-11-11, ROADMAP 89.
+68. ~~**Harden attachment download output.**~~ DONE 2026-12-02.
+    - Commit `ticket-lens@6c5426a`. Filed 2026-11-11, ROADMAP 89.
     - Details kept local.
 
-69. **Harden `pr` and budget pruner text handling.** Filed 2026-11-11, ROADMAP 90.
+69. ~~**Harden `pr` and budget pruner text handling.**~~ DONE 2026-12-02.
+    - Commit `ticket-lens@1205dda`. Filed 2026-11-11, ROADMAP 90.
     - Details kept local.
 
 70. **Bulk-set an epic (parent) on many tickets.** Filed 2026-11-11, ROADMAP 91.
@@ -641,3 +644,6 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Proposed: one `**Time:**` line in `fetch` briefs: spent, estimate, remaining.
     - Author names and comments must go through `singleLine` and `blockText` (see #62).
     - Open: tier for reads; whole-team timesheets; `Time:` line default on or off.
+
+76. **Harden local license trust further.** Filed 2026-12-02, ROADMAP 97.
+    - Details kept local.
