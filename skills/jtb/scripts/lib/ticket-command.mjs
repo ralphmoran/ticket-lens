@@ -25,7 +25,19 @@ import { attachmentCapFor, attachmentLimitNotice, PAID_MAX_ATTACHMENTS } from '.
 import { singleLine } from './ticket-brief-fields.mjs';
 import { createStyler } from './ansi.mjs';
 
-const MAX_READ_BACK_ERROR_LENGTH = 120;
+const MAX_ERROR_TEXT_LENGTH = 200;
+
+/**
+ * An error as one clean line for the terminal. Trackers choose the words in
+ * their errors, so every message printed here goes through this one rule: one
+ * line, no control characters, at most `max` characters.
+ * @param {unknown} err - an Error, a thrown string, or anything else thrown
+ * @param {number} [max]
+ * @returns {string}
+ */
+export function errorText(err, max = MAX_ERROR_TEXT_LENGTH) {
+  return singleLine(err?.message ?? err, max) || 'unknown error';
+}
 
 export function parseFlag(cmdArgs, name) {
   return cmdArgs.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -71,7 +83,7 @@ export function safeClaim(claimActionFn, ticketKey, action, configDir) {
   try {
     return claimActionFn(ticketKey, action, { configDir });
   } catch (err) {
-    return { claimed: false, remainingMs: 0, lockError: err.message };
+    return { claimed: false, remainingMs: 0, lockError: errorText(err) };
   }
 }
 
@@ -92,7 +104,7 @@ function formatAttachSummary(attachResult, s) {
   if (!attachResult) return '';
   const lines = [];
   for (const u of attachResult.uploaded) lines.push(`  ${s.green('✔')} Attached ${s.bold(u.filename)}${u.url ? ` (${u.url})` : ''}\n`);
-  for (const e of attachResult.errors) lines.push(`  Failed to attach ${e.path}: ${e.message}\n`);
+  for (const e of attachResult.errors) lines.push(`  Failed to attach ${e.path}: ${errorText(e)}\n`);
   if (attachResult.droppedCount > 0) lines.push(`  ${attachmentLimitNotice(attachResult.droppedCount, attachResult.cap ?? PAID_MAX_ATTACHMENTS)}\n`);
   return lines.join('');
 }
@@ -134,7 +146,7 @@ export function formatWriteFailure(ticketKey, err) {
     case 'server-error':
       return `  Tracker returned a server error (${classification.status}) for ${ticketKey}. Try again later.\n`;
     default:
-      return `  Failed to write to ${ticketKey}: ${err.message}\n`;
+      return `  Failed to write to ${ticketKey}: ${errorText(err)}\n`;
   }
 }
 
@@ -159,7 +171,7 @@ function formatReadFailure(ticketKey, err, actionPhrase) {
     case 'server-error':
       return `  Tracker returned a server error (${classification.status}) checking ${ticketKey} ${actionPhrase}. Try again later.\n`;
     default:
-      return `  Error checking ${ticketKey} ${actionPhrase}: ${err.message}\n`;
+      return `  Error checking ${ticketKey} ${actionPhrase}: ${errorText(err)}\n`;
   }
 }
 
@@ -201,7 +213,7 @@ function formatCreateFailure(err) {
     case 'server-error':
       return `  Tracker returned a server error (${classification.status}) creating the ticket. Try again later.\n`;
     default:
-      return `  Failed to create the ticket: ${err.message}\n`;
+      return `  Failed to create the ticket: ${errorText(err)}\n`;
   }
 }
 
@@ -214,14 +226,14 @@ function formatCreateFailure(err) {
  * independent and can fail differently). Never assume a single shape.
  */
 function formatFieldError(field, info) {
-  if (info instanceof Error) return `${field} (${info.message})`;
+  if (info instanceof Error) return `${field} (${errorText(info)})`;
   if (info?.reason === 'not-found') {
     const list = info.missing ?? info.options ?? [];
     return `${field} (not found${list.length ? `: ${list.join(', ')}` : ''})`;
   }
   if (info?.reason === 'not-supported') return `${field} (Jira would not accept it here: a team-managed project or not an epic)`;
   if (info?.reason === 'empty') return `${field} (must not be empty)`;
-  const perLabel = Object.entries(info ?? {}).map(([label, err]) => `${label}: ${err.message}`).join(', ');
+  const perLabel = Object.entries(info ?? {}).map(([label, err]) => `${label}: ${errorText(err)}`).join(', ');
   return `${field} (${perLabel})`;
 }
 
@@ -240,13 +252,13 @@ function describeAppliedFields(applied) {
 
 function formatUpdateResult(ticketKey, { applied, errors }, s) {
   const appliedText = describeAppliedFields(applied);
-  const errorText = Object.entries(errors).map(([field, info]) => formatFieldError(field, info)).join('; ');
+  const failedText = Object.entries(errors).map(([field, info]) => formatFieldError(field, info)).join('; ');
   // Success/partial get the styled brand+bold key; total failure stays plain,
   // consistent with every other refusal/error message in this file (e.g. the
   // GitHub-priority-refusal line just above in runTicketUpdate).
-  if (appliedText && !errorText) return `  ${s.green('✔')} ${s.brand(s.bold(ticketKey))} updated: ${s.bold(appliedText)}.\n`;
-  if (appliedText && errorText) return `  ${s.yellow('~')} ${s.brand(s.bold(ticketKey))} partially updated: ${s.bold(appliedText)}. Failed: ${errorText}.\n`;
-  return `  Nothing updated on ${ticketKey}. Failed: ${errorText}.\n`;
+  if (appliedText && !failedText) return `  ${s.green('✔')} ${s.brand(s.bold(ticketKey))} updated: ${s.bold(appliedText)}.\n`;
+  if (appliedText && failedText) return `  ${s.yellow('~')} ${s.brand(s.bold(ticketKey))} partially updated: ${s.bold(appliedText)}. Failed: ${failedText}.\n`;
+  return `  Nothing updated on ${ticketKey}. Failed: ${failedText}.\n`;
 }
 
 export function requireLicense(isLicensedFn, configDir, commandName, stream) {
@@ -826,8 +838,7 @@ async function echoStoredLink(adapter, sourceKey, targetKey, type, stream) {
   try {
     stored = await adapter.getStoredLink(sourceKey, targetKey, type);
   } catch (err) {
-    // The message comes from a remote server: one line, no control characters.
-    reason = singleLine(err?.message ?? err, MAX_READ_BACK_ERROR_LENGTH) || 'unknown error';
+    reason = errorText(err);
   }
   const line = stored?.sentence
     ? `  Stored link: ${stored.sentence}.\n`
@@ -1177,7 +1188,7 @@ export async function runTicketCreate(cmdArgs, {
   try {
     logActionFn({ ticketKey: result.key, action: 'create', actor, tracker: adapter.type, detail: { project, type } }, { configDir });
   } catch (bookkeepingErr) {
-    stream.write(`  Warning: ${result.key} was created but could not be logged: ${bookkeepingErr.message}\n`);
+    stream.write(`  Warning: ${result.key} was created but could not be logged: ${errorText(bookkeepingErr)}\n`);
   }
 
   // Attachments upload AFTER creation — Jira/Linear both need a real issue
@@ -1204,7 +1215,7 @@ export async function runTicketCreate(cmdArgs, {
         try {
           await adapter.updateFields(result.key, { description: description ? `${description}\n\n${inlineSnippets}` : inlineSnippets });
         } catch (linkErr) {
-          attachResult = { ...attachResult, errors: [...attachResult.errors, { path: '(description update)', message: `uploaded but failed to link into the ticket description: ${linkErr.message}` }] };
+          attachResult = { ...attachResult, errors: [...attachResult.errors, { path: '(description update)', message: `uploaded but failed to link into the ticket description: ${errorText(linkErr)}` }] };
         }
       }
 
@@ -1212,7 +1223,7 @@ export async function runTicketCreate(cmdArgs, {
         logActionFn({ ticketKey: result.key, action: 'create', actor, tracker: adapter.type, detail: { attachPaths, attachedFilenames: attachResult.uploaded.map(a => a.filename) } }, { configDir });
       } catch { /* best-effort, same as the primary bookkeeping above */ }
     } catch (attachErr) {
-      stream.write(`  Warning: ${result.key} was created but attaching files failed: ${attachErr.message}\n`);
+      stream.write(`  Warning: ${result.key} was created but attaching files failed: ${errorText(attachErr)}\n`);
       attachResult = null;
     }
   }
