@@ -1,4 +1,5 @@
 import { extractTicketKeys } from './pr-review-assembler.mjs';
+import { singleLine } from './ticket-brief-fields.mjs';
 
 export const VALID_STANDUP_FLAG = /^(--since=.+|--format=(standup|pr)|--profile=.+|--plain)$/;
 
@@ -22,6 +23,11 @@ export function groupCommitsByTicket(logLines) {
   return groups;
 }
 
+// A ticket's summary on one clean line, or '' when it has none.
+function summaryOf(ticket) {
+  return singleLine(ticket?.fields?.summary ?? ticket?.summary);
+}
+
 function assemblePrBody(groups, ticketMap) {
   const lines = ['## What changed', ''];
   const keyedGroups = [...groups.entries()].filter(([k]) => k !== '__no_key__');
@@ -30,7 +36,7 @@ function assemblePrBody(groups, ticketMap) {
   } else {
     for (const [key] of keyedGroups) {
       const ticket = ticketMap.get(key);
-      const summary = ticket?.fields?.summary ?? ticket?.summary ?? null;
+      const summary = summaryOf(ticket);
       lines.push(summary ? `- **${key}** — ${summary}` : `- **${key}**`);
     }
   }
@@ -43,7 +49,7 @@ function assemblePrBody(groups, ticketMap) {
   }
   lines.push('', `## Commits (${allCommits.length})`, '');
   for (const c of allCommits) {
-    const trimmed = c.trim();
+    const trimmed = singleLine(c);
     const shaM = trimmed.match(/^([0-9a-f]{6,})\s(.+)$/);
     lines.push(shaM ? `- \`${shaM[1]}\` ${shaM[2]}` : `- ${trimmed}`);
   }
@@ -77,14 +83,14 @@ export function assembleStandup(groups, tickets, opts = {}) {
     lines.push('### Commits by ticket', '');
     for (const [key, commits] of keyedGroups) {
       const ticket = ticketMap.get(key);
-      const summary = ticket?.fields?.summary ?? ticket?.summary ?? null;
+      const summary = summaryOf(ticket);
       const count = commits.length;
       const countStr = `${count} commit${count > 1 ? 's' : ''}`;
       const header = summary
         ? `**${key}** — ${summary} (${countStr})`
         : `**${key}** (${countStr})`;
       lines.push(header);
-      for (const c of commits) lines.push(`  ${c.trim()}`);
+      for (const c of commits) lines.push(`  ${singleLine(c)}`);
       lines.push('');
     }
   }
@@ -92,7 +98,7 @@ export function assembleStandup(groups, tickets, opts = {}) {
   if (noKeyCommits.length > 0) {
     const count = noKeyCommits.length;
     lines.push(`[No ticket key] (${count} commit${count > 1 ? 's' : ''})`);
-    for (const c of noKeyCommits) lines.push(`  ${c.trim()}`);
+    for (const c of noKeyCommits) lines.push(`  ${singleLine(c)}`);
     lines.push('');
   }
 

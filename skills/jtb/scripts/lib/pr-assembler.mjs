@@ -60,7 +60,7 @@ function buildCoverageSection(complianceResult, requirements, s) {
 
   for (const { requirement, status, evidence } of results) {
     const icon = statusColor(status, s)(STATUS_ICON[status] ?? '?');
-    const suffix = evidence ? ` (${evidence})` : '';
+    const suffix = evidence ? ` (${singleLine(evidence)})` : '';
     lines.push(`- ${icon} ${singleLine(requirement)}${suffix}`);
   }
 
@@ -132,7 +132,7 @@ export async function assemblePr(ticketKey, {
     lines.push('_No linked commits found._');
   } else {
     for (const commitLine of commits) {
-      lines.push(`- ${commitLine}`);
+      lines.push(`- ${singleLine(commitLine)}`);
     }
   }
 

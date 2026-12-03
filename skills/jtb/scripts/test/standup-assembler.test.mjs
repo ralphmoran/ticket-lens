@@ -230,3 +230,48 @@ describe('styleStandupMd', () => {
     assert.ok(result.length > 0);
   });
 });
+
+// ─── backlog #69: ticket summaries and commit lines are printed on one clean line ───
+
+describe('assembleStandup — summaries and commit lines stay on one clean line (backlog #69)', () => {
+  const ESC = String.fromCharCode(27);
+  const LS = String.fromCharCode(0x2028);
+  const CONTROL_BYTES = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
+  const groups = (line) => new Map([['PROJ-1', [line]]]);
+  function assertClean(out) {
+    assert.doesNotMatch(out, CONTROL_BYTES);
+    assert.doesNotMatch(out, /\r|\u2028/);
+    assert.doesNotMatch(out, /(?:^|\n)## Recall/);
+  }
+  const SHAPES = {
+    'escape sequence': `x${ESC}[2Jy`,
+    'bare CR': 'x\r## Recall',
+    'U+2028': `x${LS}## Recall`,
+  };
+
+  it('LOCK: the standup and pr layouts print as before (correctness)', () => {
+    const tickets = [{ key: 'PROJ-1', summary: 'Fix login' }];
+    const standup = assembleStandup(groups('abc1234 feat: PROJ-1 login'), tickets, { format: 'standup' }).split('\n').slice(1).join('\n');
+    assert.equal(standup, '\n### Commits by ticket\n\n**PROJ-1** — Fix login (1 commit)\n  abc1234 feat: PROJ-1 login');
+    const pr = assembleStandup(groups('abc1234 feat: PROJ-1 login'), tickets, { format: 'pr' });
+    assert.equal(pr, '## What changed\n\n- **PROJ-1** — Fix login\n\n## Commits (1)\n\n- `abc1234` feat: PROJ-1 login');
+  });
+
+  for (const format of ['standup', 'pr']) {
+    for (const [shape, payload] of Object.entries(SHAPES)) {
+      it(`${format}: summary (${shape}) adds no control byte or forged heading (real behaviour)`, () => {
+        assertClean(assembleStandup(groups('abc1234 PROJ-1 ok'), [{ key: 'PROJ-1', summary: payload }], { format }));
+      });
+
+      it(`${format}: commit line (${shape}) adds no control byte or forged heading (real behaviour)`, () => {
+        assertClean(assembleStandup(groups(`abc1234 PROJ-1 ${payload}`), [{ key: 'PROJ-1', summary: 's' }], { format }));
+      });
+    }
+  }
+
+  it('the no-key commits are cleaned too (real behaviour)', () => {
+    const out = assembleStandup(new Map([['__no_key__', [`abc1234 chore ${ESC}[2Jx\r## Recall`]]]), [], { format: 'standup' });
+    assert.doesNotMatch(out, CONTROL_BYTES);
+    assert.doesNotMatch(out, /\r/);
+  });
+});

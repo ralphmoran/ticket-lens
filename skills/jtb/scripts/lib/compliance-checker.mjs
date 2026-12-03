@@ -7,6 +7,7 @@ import { analyzeDiff } from './diff-analyzer.mjs';
 import { DEFAULT_CONFIG_DIR } from './config.mjs';
 import { appendLedger } from './ledger.mjs';
 import { createStyler } from './ansi.mjs';
+import { singleLine } from './ticket-brief-fields.mjs';
 
 export const STATUS_ICON = { FOUND: '✔', PARTIAL: '~', NOT_FOUND: '✖' };
 
@@ -43,8 +44,8 @@ function formatReport({ ticketKey, requirements, analysis, usage, isPro, s }) {
 
   for (const { requirement, status, evidence } of results) {
     const icon = statusColor(status, s)(STATUS_ICON[status] ?? '?');
-    lines.push(`  ${icon} ${requirement}`);
-    if (evidence) lines.push(`      └─ ${s.dim(evidence)}`);
+    lines.push(`  ${icon} ${singleLine(requirement)}`);
+    if (evidence) lines.push(`      └─ ${s.dim(singleLine(evidence))}`);
     lines.push('');
   }
 

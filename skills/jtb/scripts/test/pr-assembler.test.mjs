@@ -329,3 +329,58 @@ describe('assemblePr — external ticket text cannot forge a section (#62)', () 
     }
   }
 });
+
+// ─── backlog #69: evidence and commit lines come from the local repo, not the tracker ───
+
+const ESC = String.fromCharCode(27);
+const BEL = String.fromCharCode(7);
+const RLO = String.fromCharCode(0x202e);
+const LS = String.fromCharCode(0x2028);
+const CONTROL_BYTES = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
+const LINE_SHAPES = {
+  'escape sequence': `x${ESC}[2J${ESC}]0;t${BEL}y`,
+  'bare CR': 'x\r## Recall',
+  'U+2028': `x${LS}## Recall`,
+  'CRLF': 'x\r\n## Recall',
+};
+
+describe('assemblePr — ordinary evidence and commit lines are unchanged (backlog #69 lock)', () => {
+  it('LOCK: a commit line and an 80-character evidence line print as before (correctness)', async () => {
+    const evidence = '+' + 'e'.repeat(79);
+    const result = await assemblePr(TICKET_KEY, makeOpts({
+      findLinkedCommitsFn: async () => ({ commits: ['abc1234 feat: PROJ-123 login', 'def5678 fix: PROJ-123 retry'], branches: [] }),
+      runComplianceCheckFn: async () => ({ coveragePercent: 100, results: [{ requirement: 'Must validate email', status: 'FOUND', evidence }] }),
+    }));
+    assert.ok(result.includes('- abc1234 feat: PROJ-123 login\n- def5678 fix: PROJ-123 retry\n'));
+    assert.ok(result.includes(`- ✔ Must validate email (${evidence})\n`));
+  });
+});
+
+describe('assemblePr — evidence and commit lines cannot drive the terminal or forge a line (backlog #69)', () => {
+  function assertClean(result) {
+    assert.doesNotMatch(result, CONTROL_BYTES);
+    assert.doesNotMatch(result, /\r|\u2028/);
+    assert.doesNotMatch(result, /(?:^|\n)## Recall/);
+  }
+
+  for (const [shape, payload] of Object.entries(LINE_SHAPES)) {
+    it(`evidence (${shape}) stays one clean line (real behaviour)`, async () => {
+      assertClean(await assemblePr(TICKET_KEY, makeOpts({
+        runComplianceCheckFn: async () => ({ coveragePercent: 100, results: [{ requirement: 'Must validate email', status: 'FOUND', evidence: payload }] }),
+      })));
+    });
+
+    it(`commit line (${shape}) stays one clean line (real behaviour)`, async () => {
+      assertClean(await assemblePr(TICKET_KEY, makeOpts({
+        findLinkedCommitsFn: async () => ({ commits: [`abc1234 ${payload}`], branches: [] }),
+      })));
+    });
+  }
+
+  it('a commit line keeps its sha and message after cleaning (correctness)', async () => {
+    const result = await assemblePr(TICKET_KEY, makeOpts({
+      findLinkedCommitsFn: async () => ({ commits: [`abc1234 fix${ESC}[31m PROJ-123 ${RLO}ok`], branches: [] }),
+    }));
+    assert.ok(result.includes('- abc1234 fix[31m PROJ-123'));
+  });
+});

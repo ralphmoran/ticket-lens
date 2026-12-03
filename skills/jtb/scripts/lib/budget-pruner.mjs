@@ -13,6 +13,11 @@
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
+// Blocks of a Comments or Linked Tickets section are told apart by "---" between blank lines,
+// and only when a heading follows. A body cannot start a line with "### " (blockText escapes it),
+// so a separator inside a body is never followed by one and cannot split its own block.
+const BLOCK_SEPARATOR = /\n\n---\n\n(?=### )/;
+
 /**
  * Estimate token count for a string using the 4-chars-per-token heuristic.
  * @param {string} text
@@ -58,22 +63,24 @@ function joinSections(sections) {
 }
 
 /**
- * Parse an individual comment block's date from the heading line.
- * Expects format: `### **Author Name** (YYYY-MM-DD)`
+ * Parse an individual comment block's date from its heading line, and only that line:
+ * a date further down is body text, whoever wrote it.
+ * Expects format: `### **Author Name** (YYYY-MM-DD)`. The name may hold any character.
  * Returns a Date or null if unparseable.
  *
  * @param {string} block
  * @returns {Date|null}
  */
 function parseCommentDate(block) {
-  const match = block.match(/###\s+\*\*[^*]+\*\*\s+\((\d{4}-\d{2}-\d{2})/);
+  const headingLine = block.split('\n', 1)[0];
+  const match = headingLine.match(/^###\s+\*\*.+\*\*\s+\((\d{4}-\d{2}-\d{2})\)\s*$/);
   if (!match) return null;
   return new Date(match[1] + 'T00:00:00.000Z');
 }
 
 /**
  * Split the Comments section content into individual comment blocks.
- * Blocks are separated by `---`.
+ * Blocks are separated by `---` before a `### ` heading.
  *
  * @param {string} sectionContent - full section content including the `## Comments` heading line
  * @returns {string[]} array of individual comment block strings (may include leading ---\n\n)
@@ -81,7 +88,7 @@ function parseCommentDate(block) {
 function splitCommentBlocks(sectionContent) {
   // Strip the heading line (first line: "## Comments")
   const withoutHeading = sectionContent.replace(/^## Comments\n\n?/, '');
-  return withoutHeading.split(/\n\n---\n\n/);
+  return withoutHeading.split(BLOCK_SEPARATOR);
 }
 
 /**
@@ -235,7 +242,7 @@ export function pruneBrief(brief, { budget, stream, now } = {}) {
       // the link points — a handful of tokens, and not recoverable elsewhere).
       const headingLine = '## Linked Tickets';
       const withoutHeading = ltSection.content.slice(ltSection.content.indexOf('\n') + 1).replace(/^\n/, '');
-      const ltBlocks = withoutHeading.split(/\n\n---\n\n/);
+      const ltBlocks = withoutHeading.split(BLOCK_SEPARATOR);
 
       const prunedBlocks = ltBlocks.map(block => {
         if (!block.trim()) return block;

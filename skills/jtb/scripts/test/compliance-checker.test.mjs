@@ -259,3 +259,33 @@ describe('runComplianceCheck', () => {
     assert.equal(lineAfterEvidence, '', 'blank line must follow each requirement item');
   });
 });
+
+// ─── backlog #69: the report prints a requirement and a diff line ────────────
+
+describe('runComplianceCheck — requirement and evidence are printed on one clean line (backlog #69)', () => {
+  const ESC = String.fromCharCode(27);
+  const BEL = String.fromCharCode(7);
+  const hostile = `x${ESC}[2J${ESC}]0;t${BEL}y\r## Recall`;
+
+  it('LOCK: an ordinary requirement and evidence print as before (correctness)', async () => {
+    const result = await runComplianceCheck(makeOpts());
+    assert.ok(result.report.includes('  ✔ Must validate email\n      └─ +validate(email)\n'));
+  });
+
+  it('evidence with escape bytes and a bare CR stays one clean line (real behaviour)', async () => {
+    const result = await runComplianceCheck(makeOpts({
+      analyzeDiffFn: () => ({ results: [{ requirement: 'Must validate email', status: 'FOUND', evidence: hostile }], coveragePercent: 100 }),
+    }));
+    assert.doesNotMatch(result.report, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/);
+    assert.doesNotMatch(result.report, /\r/);
+  });
+
+  it('a requirement with escape bytes stays one clean line (real behaviour)', async () => {
+    const result = await runComplianceCheck(makeOpts({
+      extractRequirementsFn: () => [hostile],
+      analyzeDiffFn: () => ({ results: [{ requirement: hostile, status: 'NOT_FOUND', evidence: null }], coveragePercent: 0 }),
+    }));
+    assert.doesNotMatch(result.report, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/);
+    assert.doesNotMatch(result.report, /\r/);
+  });
+});

@@ -49,7 +49,7 @@ export function assembleBrief(ticket, codeRefs = null, templateSections = null, 
       if (lt.description) parts.push(blockText(lt.description));
       if (lt.comments?.length > 0) {
         const cmts = lt.comments.map(c =>
-          `**${singleLine(c.author)}** (${dateOnly(c.created)}): ${blockText(c.body)}`
+          blockText(`**${singleLine(c.author)}** (${dateOnly(c.created)}): ${c.body ?? ''}`)
         );
         parts.push(cmts.join('\n\n'));
       }

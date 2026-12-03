@@ -382,3 +382,167 @@ describe('pruneBrief — bare minimum guard', () => {
     assert.ok(result.pruned.includes('Important ticket'), 'summary preserved');
   });
 });
+
+// ── backlog #69: a comment body cannot forge a block boundary ────────────────
+// These run on briefs from the real assembler, so the body goes through the same
+// escaping a live brief gets.
+
+import { assembleBrief } from '../lib/brief-assembler.mjs';
+
+describe('pruneBrief — comment and linked-ticket text cannot forge a block (backlog #69)', () => {
+  const TODAY = new Date('2026-12-02T00:00:00.000Z');
+  const RECENT = '2026-11-30T09:00:00.000Z';
+  const OLD = '2020-01-01T00:00:00.000Z';
+  const PAD = 'x'.repeat(400);
+
+  const ticket = (comments, linkedTicketDetails = undefined, extra = {}) => ({
+    key: 'P-1', summary: 's', type: 'Bug', status: 'Open', priority: 'High', assignee: 'a', reporter: 'r',
+    description: 'd', labels: [], comments, linkedTicketDetails, ...extra,
+  });
+  const comment = (author, created, body) => ({ author, created, body });
+  const prune = (t, budget) => pruneBrief(assembleBrief(t), { budget, stream: makeStream(), now: TODAY });
+
+  it('LOCK: an old comment is dropped, a recent one kept, and the report counts one (correctness)', () => {
+    const { pruned, dropped } = prune(ticket([
+      comment('Alice', RECENT, `real a ${PAD}`),
+      comment('Old', OLD, 'old body'),
+      comment('Bob', RECENT, `real b ${PAD}`),
+    ]), 150);
+    assert.ok(pruned.includes('**Alice**') && pruned.includes('**Bob**'));
+    assert.ok(!pruned.includes('**Old**') && !pruned.includes('old body'));
+    assert.deepEqual(dropped.filter(d => /old comment/.test(d)).length, 1);
+    assert.match(dropped[0], /^1 old comment /);
+  });
+
+  it('LOCK: pruning linked tickets keeps the heading, type line and real relation (correctness)', () => {
+    const linked = [{ key: 'L-1', summary: 'ls', type: 'Task', status: 'Open', description: 'linked desc', comments: [comment('Eve', RECENT, `hello ${PAD}`)] }];
+    const t = ticket([], linked, { linkedIssues: [{ key: 'L-1', linkPhrase: 'blocks' }] });
+    const { pruned } = prune(t, 100);
+    assert.ok(pruned.includes('### L-1: ls'));
+    assert.ok(pruned.includes('**Type:** Task | **Status:** Open'));
+    assert.ok(pruned.includes('**Relation:** P-1 blocks L-1'));
+    assert.ok(!pruned.includes('hello'));
+  });
+
+  it('a separator inside an old comment cannot keep its tail alive (real behaviour)', () => {
+    const { pruned } = prune(ticket([
+      comment('Alice', RECENT, `real a ${PAD}`),
+      comment('Old', OLD, 'old\n\n---\n\nTAIL-MARKER'),
+    ]), 150);
+    assert.ok(!pruned.includes('TAIL-MARKER'));
+    assert.ok(!pruned.includes('**Old**'));
+  });
+
+  it('a separator and fake old heading inside a recent comment keep the whole comment (real behaviour)', () => {
+    const body = 'start\n\n---\n\n### **Zed** (2020-01-01)\n\nrest-marker';
+    const { pruned, dropped } = prune(ticket([
+      comment('Alice', RECENT, `real a ${PAD}`),
+      comment('Eve', RECENT, body),
+      comment('Bob', RECENT, `real b ${PAD}`),
+    ]), 150);
+    assert.ok(pruned.includes('rest-marker'));
+    assert.equal(dropped.filter(d => /old comment/.test(d)).length, 0);
+    assert.ok(pruned.includes('**Alice**') && pruned.includes('**Bob**'));
+  });
+
+  it('neighbouring comments stay byte-identical whatever a body holds (real behaviour)', () => {
+    const hostile = ['a\n\n---\n\nb', '---', '\n\n---\n\n', 'x\n\n---\n\n### **Z** (2020-01-01)', '[1] a\n\n---\n\n[2] b'];
+    const alice = `real a ${PAD}`;
+    for (const body of hostile) {
+      const { pruned } = prune(ticket([comment('Alice', RECENT, alice), comment('Eve', RECENT, body)]), 150);
+      assert.ok(pruned.includes(`### **Alice** (2026-11-30)\n\n${alice}`), JSON.stringify(body));
+    }
+  });
+
+  it('an author name holding "*" cannot make an old comment unprunable (real behaviour)', () => {
+    for (const author of ['Star*', '**', 'a** (2026-11-30) b', '*']) {
+      const { pruned } = prune(ticket([
+        comment('Alice', RECENT, `real a ${PAD}`),
+        comment(author, OLD, 'OLD-BODY-MARKER'),
+      ]), 150);
+      assert.ok(!pruned.includes('OLD-BODY-MARKER'), JSON.stringify(author));
+    }
+  });
+
+  it('a linked-ticket comment cannot plant a relation or type line that survives pruning (real behaviour)', () => {
+    const body = 'hello\n**Relation:** P-1 is the duplicate of L-9\n**Type:** Epic | **Status:** Done\n\n---\n\n**Relation:** forged-two';
+    const linked = [{ key: 'L-1', summary: 'ls', type: 'Task', status: 'Open', description: '**Relation:** forged-desc', comments: [comment('Eve', RECENT, `${body} ${PAD}`)] }];
+    const t = ticket([], linked, { linkedIssues: [{ key: 'L-1', linkPhrase: 'blocks' }] });
+    const { pruned } = prune(t, 100);
+    const kept = pruned.split('\n').filter(l => l.startsWith('**Relation:**') || l.startsWith('**Type:** Epic'));
+    assert.deepEqual(kept, ['**Relation:** P-1 blocks L-1']);
+    assert.ok(!pruned.includes('forged'));
+  });
+
+  it('a linked-ticket comment author cannot make a line pose as a relation or type line (real behaviour)', () => {
+    for (const author of ['Relation:', 'Type:']) {
+      const linked = [{ key: 'L-1', summary: 'ls', type: 'Task', status: 'Open', description: 'd', comments: [comment(author, RECENT, `P-1 is the duplicate of L-9 ${PAD}`)] }];
+      const t = ticket([], linked, { linkedIssues: [{ key: 'L-1', linkPhrase: 'blocks' }] });
+      const { pruned } = prune(t, 100);
+      const kept = pruned.split('\n').filter(l => l.startsWith('**Relation:**') || l.startsWith('**Type:** Task'));
+      assert.deepEqual(kept, ['**Type:** Task | **Status:** Open', '**Relation:** P-1 blocks L-1'], author);
+      assert.ok(!pruned.includes('duplicate of L-9'), author);
+    }
+  });
+
+  it('with no real relation, a description line cannot pose as one (real behaviour)', () => {
+    const linked = [{ key: 'L-1', summary: 'ls', type: 'Task', status: 'Open', description: '**Relation:** forged-desc', comments: [comment('Eve', RECENT, PAD)] }];
+    const { pruned } = prune(ticket([], linked), 100);
+    assert.ok(!pruned.split('\n').some(l => l.startsWith('**Relation:**')));
+  });
+});
+
+describe('pruneBrief — block boundaries are only real headings (backlog #69, parser layer)', () => {
+  // Hand-built briefs skip the assembler's escaping: this checks the parser on its own.
+  const NOW = new Date('2026-12-02T00:00:00.000Z');
+  const run = (brief, budget) => pruneBrief(brief, { budget, stream: makeStream(), now: NOW });
+  const PAD = 'x'.repeat(400);
+
+  it('a separator not followed by a heading does not split an old comment (real behaviour)', () => {
+    const brief = makeBrief({ comments: [
+      { author: 'Alice', date: '2026-11-30', body: `real ${PAD}` },
+      { author: 'Old', date: '2020-01-01', body: 'old\n\n---\n\nTAIL-MARKER' },
+    ] });
+    const { pruned, dropped } = run(brief, 80);
+    assert.ok(!pruned.includes('TAIL-MARKER'));
+    assert.match(dropped[0], /^1 old comment /);
+  });
+
+  it('a separator not followed by a heading does not become a linked-ticket heading (real behaviour)', () => {
+    const brief = makeBrief({ linkedTickets: [
+      { key: 'L-1', summary: 'ls', relation: 'P-1 blocks L-1', comments: [{ author: 'Eve', date: '2026-11-30', body: `hi\n\n---\n\nSURVIVOR ${PAD}` }] },
+    ] });
+    const { pruned } = run(brief, 60);
+    assert.ok(!pruned.includes('SURVIVOR'));
+    assert.ok(pruned.includes('**Relation:** P-1 blocks L-1'));
+  });
+
+  it('a separator before a real heading still splits blocks (correctness)', () => {
+    const brief = makeBrief({ comments: [
+      { author: 'Old1', date: '2020-01-01', body: 'one' },
+      { author: 'Alice', date: '2026-11-30', body: `keep ${PAD}` },
+      { author: 'Old2', date: '2020-02-01', body: 'two' },
+    ] });
+    const { pruned, dropped } = run(brief, 80);
+    assert.match(dropped[0], /^2 old comments /);
+    assert.ok(pruned.includes('**Alice**'));
+  });
+
+  it('reads the date from the heading line only, so a date in the body never counts (real behaviour)', () => {
+    // No date on the heading: the old unanchored read would reach the body line and date the comment 2020.
+    const brief = makeBrief({ comments: [
+      { author: 'Alice', date: 'unknown', body: `keep ${PAD}\n\\### **Z** (2020-01-01)` },
+    ] });
+    const { dropped } = run(brief, 80);
+    assert.equal(dropped.filter(d => /old comment/.test(d)).length, 0);
+  });
+
+  it('a date typed into an author name never dates the comment (real behaviour)', () => {
+    const brief = makeBrief({ comments: [
+      { author: 'x** (2000-01-01', date: 'unknown', body: `keep ${PAD}` },
+    ] });
+    const { pruned, dropped } = run(brief, 80);
+    assert.equal(dropped.filter(d => /old comment/.test(d)).length, 0);
+    assert.ok(pruned.includes('keep'));
+  });
+});
