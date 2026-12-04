@@ -59,10 +59,18 @@ export function writeLicense(data, configDir = DEFAULT_CONFIG_DIR) {
   fs.chmodSync(filePath, 0o600);
 }
 
+// Offline-dev switch. scripts/publish.mjs flips this to false in the published tarball,
+// so the environment variable has no effect outside a source checkout.
+export const SKIP_LICENSE_ALLOWED = true;
+
+export function skipLicenseActive(env = process.env, allowed = SKIP_LICENSE_ALLOWED) {
+  return allowed && env.TICKETLENS_SKIP_LICENSE === 'true';
+}
+
 export function isLicensed(tier, configDir = DEFAULT_CONFIG_DIR) {
   const required = LICENSE_TIERS[tier] ?? 0;
   if (required === 0) return true;
-  if (process.env.TICKETLENS_SKIP_LICENSE === 'true') return true;
+  if (skipLicenseActive()) return true;
 
   if (checkOwnLicense(required, configDir)) return true;
 

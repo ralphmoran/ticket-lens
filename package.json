@@ -10,6 +10,7 @@
   "files": [
     "bin/",
     "scripts/",
+    "!scripts/dev-license.mjs",
     "skills/jtb/SKILL.md",
     "skills/jtb/hooks/",
     "skills/jtb/scripts/lib/",

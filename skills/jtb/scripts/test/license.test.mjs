@@ -4,8 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { readLicense, writeLicense, isLicensed, activateLicense, revalidateLicense, checkLicense, revalidateIfStale, showUpgradePrompt, LICENSE_TIERS, LICENSE_HMAC_SALT, GRACE_DAYS } from '../lib/license.mjs';
+import { readLicense, writeLicense, isLicensed, activateLicense, revalidateLicense, checkLicense, revalidateIfStale, showUpgradePrompt, skipLicenseActive, SKIP_LICENSE_ALLOWED, LICENSE_TIERS, LICENSE_HMAC_SALT, GRACE_DAYS } from '../lib/license.mjs';
 import { DEFAULT_API_BASE } from '../lib/api-utils.mjs';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { swapConst } from '../../../../scripts/preflight.mjs';
 import { saveCliToken } from '../lib/cli-auth.mjs';
 
 let tmpDir;
@@ -628,6 +630,61 @@ describe('isLicensed — TICKETLENS_SKIP_LICENSE bypass', () => {
 
   it('does not bypass when TICKETLENS_SKIP_LICENSE is absent', () => {
     assert.equal(isLicensed('pro', tmpDir), false);
+  });
+});
+
+describe('skipLicenseActive — published builds ignore the switch', () => {
+  it('LOCK: a source build allows the switch (publish step flips this constant)', () => {
+    assert.equal(SKIP_LICENSE_ALLOWED, true);
+  });
+
+  it('is active for the exact value "true" when allowed', () => {
+    assert.equal(skipLicenseActive({ TICKETLENS_SKIP_LICENSE: 'true' }, true), true);
+  });
+
+  it('is never active when the build disallows it', () => {
+    assert.equal(skipLicenseActive({ TICKETLENS_SKIP_LICENSE: 'true' }, false), false);
+  });
+
+  it('ignores every other spelling, even when allowed', () => {
+    for (const v of ['TRUE', 'True', '1', 'yes', ' true', 'true ', '']) {
+      assert.equal(skipLicenseActive({ TICKETLENS_SKIP_LICENSE: v }, true), false, JSON.stringify(v));
+    }
+    assert.equal(skipLicenseActive({}, true), false);
+  });
+});
+
+describe('isLicensed — wiring in a published build', () => {
+  const libDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'lib');
+  let copyDir;
+  beforeEach(() => { copyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-lib-copy-')); });
+  afterEach(() => { fs.rmSync(copyDir, { recursive: true, force: true }); });
+
+  async function loadCopy(allowed) {
+    fs.cpSync(libDir, path.join(copyDir, 'lib'), { recursive: true });
+    const file = path.join(copyDir, 'lib', 'license.mjs');
+    fs.writeFileSync(file, swapConst(fs.readFileSync(file, 'utf8'), 'SKIP_LICENSE_ALLOWED', String(allowed)));
+    return import(`${pathToFileURL(file).href}?allowed=${allowed}-${Date.now()}`);
+  }
+
+  it('control: a copy that allows the switch honours the variable', async () => {
+    const mod = await loadCopy(true);
+    process.env.TICKETLENS_SKIP_LICENSE = 'true';
+    try { assert.equal(mod.isLicensed('pro', tmpDir), true); }
+    finally { delete process.env.TICKETLENS_SKIP_LICENSE; }
+  });
+
+  it('a copy built with the switch off ignores the variable, even with a local API URL', async () => {
+    const mod = await loadCopy(false);
+    const originalUrl = process.env.TICKETLENS_API_URL;
+    process.env.TICKETLENS_SKIP_LICENSE = 'true';
+    process.env.TICKETLENS_API_URL = 'http://localhost';
+    try { assert.equal(mod.isLicensed('pro', tmpDir), false); }
+    finally {
+      delete process.env.TICKETLENS_SKIP_LICENSE;
+      if (originalUrl === undefined) delete process.env.TICKETLENS_API_URL;
+      else process.env.TICKETLENS_API_URL = originalUrl;
+    }
   });
 });
 
