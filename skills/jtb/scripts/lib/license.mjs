@@ -3,7 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { DEFAULT_CONFIG_DIR } from './config.mjs';
 import { createStyler } from './ansi.mjs';
-import { siteBase } from './api-utils.mjs';
+import { siteBase, DEFAULT_API_BASE } from './api-utils.mjs';
 import { readCliTokenTier } from './cli-auth.mjs';
 import {
   readOrCreateMachineSecret as readOrCreateHmacSecret,
@@ -132,13 +132,13 @@ const LEMONSQUEEZY_VALIDATE_URL = 'https://api.lemonsqueezy.com/v1/licenses/vali
 
 // TL- keys are issued by TicketLens itself (LicenseIssuanceService::KEY_PREFIX), never by
 // LemonSqueezy — sending one to the LemonSqueezy fallback always fails, confusingly (backlog #30).
+// They go to TICKETLENS_API_URL when set, else to the build's default API (the published
+// package ships the production URL there), so a TL- key still refreshes with the variable unset.
 const TL_ISSUED_KEY_RE = /^TL-/i;
 
 function resolveLicenseUrl(action, fallback, key) {
-  const base = process.env.TICKETLENS_API_URL;
-  if (base) return `${base.replace(/\/$/, '')}/v1/licenses/${action}`;
-  if (TL_ISSUED_KEY_RE.test(key)) return null;
-  return fallback;
+  const base = process.env.TICKETLENS_API_URL || (TL_ISSUED_KEY_RE.test(key) ? DEFAULT_API_BASE : '');
+  return base ? `${base.replace(/\/$/, '')}/v1/licenses/${action}` : fallback;
 }
 
 function resolveActivateUrl(key) {
@@ -156,17 +156,12 @@ function extractTier(meta) {
   return 'pro';
 }
 
-export async function activateLicense(key, opts = {}) {
+export async function activateLicense(rawKey, opts = {}) {
+  const key = String(rawKey ?? '').trim();
   const { configDir = DEFAULT_CONFIG_DIR, fetcher = globalThis.fetch, instanceName } = opts;
   const instance = instanceName || os.hostname();
 
   const url = resolveActivateUrl(key);
-  if (url === null) {
-    return {
-      success: false,
-      error: 'TICKETLENS_API_URL is not set — required to activate a TicketLens-issued (TL-) license key. Set it to your TicketLens backend URL and try again.',
-    };
-  }
 
   try {
     const res = await fetcher(url, {
@@ -209,9 +204,6 @@ export async function revalidateLicense(opts = {}) {
   const instance = instanceName || os.hostname();
 
   const url = resolveValidateUrl(license.key);
-  if (url === null) {
-    return { success: true, tier: license.tier, cached: true };
-  }
 
   try {
     const res = await fetcher(url, {
@@ -222,11 +214,14 @@ export async function revalidateLicense(opts = {}) {
 
     const data = await res.json();
 
-    if (!data.valid) {
+    // Only an explicit verdict changes state. An error body (rate limit, 5xx) has no
+    // boolean `valid` and must neither revoke nor refresh the license.
+    if (data.valid === false) {
       license.expiresAt = new Date().toISOString();
       writeLicense(license, configDir);
       return { success: false, error: 'License is no longer valid.' };
     }
+    if (data.valid !== true) return { success: true, tier: license.tier, cached: true };
 
     license.validatedAt = new Date().toISOString();
     if (data.meta?.ends_at) license.expiresAt = data.meta.ends_at;

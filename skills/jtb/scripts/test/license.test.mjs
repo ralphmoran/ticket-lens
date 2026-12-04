@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { readLicense, writeLicense, isLicensed, activateLicense, revalidateLicense, checkLicense, revalidateIfStale, showUpgradePrompt, LICENSE_TIERS, LICENSE_HMAC_SALT, GRACE_DAYS } from '../lib/license.mjs';
+import { DEFAULT_API_BASE } from '../lib/api-utils.mjs';
 import { saveCliToken } from '../lib/cli-auth.mjs';
 
 let tmpDir;
@@ -247,34 +248,48 @@ describe('activateLicense', () => {
     }
   });
 
-  it('refuses to activate a TL- key against LemonSqueezy when TICKETLENS_API_URL is unset (backlog #30)', async () => {
+  it('activates a TL- key against the default API when TICKETLENS_API_URL is unset, never LemonSqueezy', async () => {
     const original = process.env.TICKETLENS_API_URL;
     delete process.env.TICKETLENS_API_URL;
-    let fetcherCalled = false;
-    const fetcher = async () => { fetcherCalled = true; throw new Error('fetcher should never be called'); };
+    const urls = [];
+    const fetcher = async (url) => {
+      urls.push(url);
+      return { ok: true, status: 200, json: async () => ({ activated: true, valid: true, license_key: { key: 'TL-1234-5678' }, instance: {}, meta: {} }) };
+    };
     try {
       const result = await activateLicense('TL-1234-5678', { configDir: tmpDir, fetcher, instanceName: 'test-host' });
-      assert.equal(result.success, false);
-      assert.match(result.error, /TICKETLENS_API_URL/);
-      assert.equal(fetcherCalled, false);
-      assert.equal(readLicense(tmpDir), null);
+      assert.equal(result.success, true);
+      assert.deepEqual(urls, [`${DEFAULT_API_BASE}/v1/licenses/activate`]);
+      assert.equal(readLicense(tmpDir).key, 'TL-1234-5678');
     } finally {
       if (original !== undefined) process.env.TICKETLENS_API_URL = original;
     }
   });
 
-  it('refuses a lowercase tl- key the same way, case-insensitively (code review finding)', async () => {
+  it('routes a lowercase tl- key to the default API the same way, case-insensitively', async () => {
     const original = process.env.TICKETLENS_API_URL;
     delete process.env.TICKETLENS_API_URL;
-    let fetcherCalled = false;
-    const fetcher = async () => { fetcherCalled = true; throw new Error('fetcher should never be called'); };
+    const urls = [];
+    const fetcher = async (url) => { urls.push(url); return { ok: true, status: 200, json: async () => ({ activated: false, valid: false, error: 'nope' }) }; };
     try {
-      const result = await activateLicense('tl-lowercase-typo-5678', { configDir: tmpDir, fetcher, instanceName: 'test-host' });
-      assert.equal(result.success, false);
-      assert.match(result.error, /TICKETLENS_API_URL/);
-      assert.equal(fetcherCalled, false);
+      await activateLicense('tl-lowercase-typo-5678', { configDir: tmpDir, fetcher, instanceName: 'test-host' });
+      assert.deepEqual(urls, [`${DEFAULT_API_BASE}/v1/licenses/activate`]);
     } finally {
       if (original !== undefined) process.env.TICKETLENS_API_URL = original;
+    }
+  });
+
+  it('treats an empty TICKETLENS_API_URL as unset for a TL- key: default API, never LemonSqueezy', async () => {
+    const original = process.env.TICKETLENS_API_URL;
+    process.env.TICKETLENS_API_URL = '';
+    const urls = [];
+    const fetcher = async (url) => { urls.push(url); return { ok: true, status: 200, json: async () => ({ activated: false, valid: false }) }; };
+    try {
+      await activateLicense('TL-1234-5678', { configDir: tmpDir, fetcher, instanceName: 'test-host' });
+      assert.deepEqual(urls, [`${DEFAULT_API_BASE}/v1/licenses/activate`]);
+    } finally {
+      if (original === undefined) delete process.env.TICKETLENS_API_URL;
+      else process.env.TICKETLENS_API_URL = original;
     }
   });
 
@@ -293,6 +308,24 @@ describe('activateLicense', () => {
     } finally {
       if (original === undefined) delete process.env.TICKETLENS_API_URL;
       else process.env.TICKETLENS_API_URL = original;
+    }
+  });
+
+  it('trims whitespace around a TL- key before routing and storing it', async () => {
+    const original = process.env.TICKETLENS_API_URL;
+    delete process.env.TICKETLENS_API_URL;
+    const calls = [];
+    const fetcher = async (url, init) => {
+      calls.push({ url, body: JSON.parse(init.body) });
+      return { ok: true, status: 200, json: async () => ({ activated: true, valid: true, license_key: {}, instance: {}, meta: {} }) };
+    };
+    try {
+      await activateLicense('  TL-1234-5678\n', { configDir: tmpDir, fetcher, instanceName: 'test-host' });
+      assert.equal(calls[0].url, `${DEFAULT_API_BASE}/v1/licenses/activate`);
+      assert.equal(calls[0].body.license_key, 'TL-1234-5678');
+      assert.equal(readLicense(tmpDir).key, 'TL-1234-5678');
+    } finally {
+      if (original !== undefined) process.env.TICKETLENS_API_URL = original;
     }
   });
 
@@ -355,20 +388,84 @@ describe('revalidateLicense', () => {
     assert.equal(result.success, false);
   });
 
-  it('returns cached tier without a network call for a TL- key when TICKETLENS_API_URL is unset (backlog #30)', async () => {
-    writeLicense({ ...validLicense, key: 'TL-1234-5678' }, tmpDir);
-    const original = process.env.TICKETLENS_API_URL;
-    delete process.env.TICKETLENS_API_URL;
-    let fetcherCalled = false;
-    const fetcher = async () => { fetcherCalled = true; throw new Error('fetcher should never be called'); };
-    try {
+  describe('TL- key with TICKETLENS_API_URL unset', () => {
+    const staleDays = (n) => new Date(Date.now() - n * 86400000).toISOString();
+    let original;
+    beforeEach(() => { original = process.env.TICKETLENS_API_URL; delete process.env.TICKETLENS_API_URL; });
+    afterEach(() => {
+      if (original === undefined) delete process.env.TICKETLENS_API_URL;
+      else process.env.TICKETLENS_API_URL = original;
+    });
+
+    it('refreshes validatedAt against the default API, never LemonSqueezy', async () => {
+      writeLicense({ ...validLicense, key: 'TL-1234-5678', validatedAt: staleDays(40) }, tmpDir);
+      const urls = [];
+      const fetcher = async (url) => { urls.push(url); return { json: async () => ({ valid: true, meta: {} }) }; };
+      const result = await revalidateLicense({ configDir: tmpDir, fetcher, instanceName: 'test-host' });
+      assert.equal(result.success, true);
+      assert.equal(result.cached, undefined);
+      assert.deepEqual(urls, [`${DEFAULT_API_BASE}/v1/licenses/validate`]);
+      assert.ok(Date.now() - new Date(readLicense(tmpDir).validatedAt) < 60000, 'validatedAt must be fresh');
+      assert.equal(isLicensed('pro', tmpDir), true);
+    });
+
+    it('expires the license when the server says it is no longer valid', async () => {
+      writeLicense({ ...validLicense, key: 'TL-1234-5678', validatedAt: staleDays(2) }, tmpDir);
+      const fetcher = async () => ({ json: async () => ({ valid: false }) });
+      const result = await revalidateLicense({ configDir: tmpDir, fetcher, instanceName: 'test-host' });
+      assert.equal(result.success, false);
+      await new Promise((r) => setTimeout(r, 5)); // expiresAt is stamped "now"; let the clock pass it
+      assert.equal(isLicensed('pro', tmpDir), false);
+    });
+
+    it('does not expire the license on an error body that carries no verdict', async () => {
+      for (const [status, body] of [[429, { message: 'Too Many Attempts.' }], [500, { message: 'Server Error' }], [200, {}], [200, { valid: 'false' }]]) {
+        const before = staleDays(10);
+        writeLicense({ ...validLicense, key: 'TL-1234-5678', validatedAt: before }, tmpDir);
+        const fetcher = async () => ({ ok: status < 400, status, json: async () => body });
+        const result = await revalidateLicense({ configDir: tmpDir, fetcher, instanceName: 'test-host' });
+        assert.equal(result.cached, true, `status ${status}`);
+        const stored = readLicense(tmpDir);
+        assert.equal(stored.validatedAt, before, `status ${status}`);
+        assert.equal(stored.expiresAt, validLicense.expiresAt, `status ${status}`);
+      }
+    });
+
+    it('still expires the license on a 404 that carries an explicit valid:false verdict', async () => {
+      writeLicense({ ...validLicense, key: 'TL-1234-5678', validatedAt: staleDays(2) }, tmpDir);
+      const fetcher = async () => ({ ok: false, status: 404, json: async () => ({ valid: false, error: 'license_key not found' }) });
+      const result = await revalidateLicense({ configDir: tmpDir, fetcher, instanceName: 'test-host' });
+      assert.equal(result.success, false);
+      assert.ok(new Date(readLicense(tmpDir).expiresAt) <= new Date());
+    });
+
+    it('keeps the cached result and the old validatedAt when the network fails', async () => {
+      const before = staleDays(10);
+      writeLicense({ ...validLicense, key: 'TL-1234-5678', validatedAt: before }, tmpDir);
+      const fetcher = async () => { throw new Error('offline'); };
       const result = await revalidateLicense({ configDir: tmpDir, fetcher, instanceName: 'test-host' });
       assert.equal(result.success, true);
       assert.equal(result.cached, true);
-      assert.equal(fetcherCalled, false);
-    } finally {
-      if (original !== undefined) process.env.TICKETLENS_API_URL = original;
-    }
+      assert.equal(readLicense(tmpDir).validatedAt, before);
+    });
+
+    it('keeps the old validatedAt when the server answers with a non-JSON body', async () => {
+      const before = staleDays(10);
+      writeLicense({ ...validLicense, key: 'TL-1234-5678', validatedAt: before }, tmpDir);
+      const fetcher = async () => ({ json: async () => { throw new SyntaxError('Unexpected token'); } });
+      const result = await revalidateLicense({ configDir: tmpDir, fetcher, instanceName: 'test-host' });
+      assert.equal(result.cached, true);
+      assert.equal(readLicense(tmpDir).validatedAt, before);
+    });
+
+    it('lets the startup refresh fire once for a stale TL- key', async () => {
+      writeLicense({ ...validLicense, key: 'TL-1234-5678', validatedAt: staleDays(8) }, tmpDir);
+      let calls = 0;
+      const fetcher = async () => { calls += 1; return { json: async () => ({ valid: true, meta: {} }) }; };
+      revalidateIfStale({ configDir: tmpDir, fetcher });
+      await new Promise((r) => setTimeout(r, 50));
+      assert.equal(calls, 1);
+    });
   });
 });
 
