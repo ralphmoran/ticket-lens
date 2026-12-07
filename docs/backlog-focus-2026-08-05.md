@@ -550,7 +550,7 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Proposed tier: Free.
 
 64. ~~**One formatter for server error text.**~~ DONE 2026-12-02.
-    - Commit `ticket-lens@c18c8e2`: local, not pushed. Filed 2026-11-09, ROADMAP 85.
+    - Commit `ticket-lens@c18c8e2`, shipped in `ticketlens@0.43.17` (beta). Filed 2026-11-09, ROADMAP 85.
     - Done: new `errorText` in `ticket-command.mjs`; one line, no control characters, 200 cap.
     - Done: used at 11 call sites in that file.
     - Changed: link read-back reason cap grows from 120 to 200 characters.
@@ -563,7 +563,7 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Proposed tier: Free.
 
 65. ~~**`ticket_link` read-back should fetch only `issuelinks`.**~~ DONE 2026-12-02.
-    - Commit `ticket-lens@6695aed`: local, not pushed. Filed 2026-11-09, ROADMAP 86.
+    - Commit `ticket-lens@6695aed`, shipped in `ticketlens@0.43.17` (beta). Filed 2026-11-09, ROADMAP 86.
     - Done: `fetchTicket` takes optional `fields`; `getStoredLink` sends `fields=issuelinks` at depth 0.
     - Done: read-back timeout is 5000 ms; a caller's `timeoutMs` still wins.
     - Changed: a read slower than 5 s now prints `Could not read the link back`.
@@ -578,7 +578,7 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Tier: unchanged, Pro command.
 
 66. ~~**Tie display and push label caps to one constant.**~~ DONE 2026-12-02.
-    - Commit `ticket-lens@d33f98b`: local, not pushed. Filed 2026-11-09, ROADMAP 87.
+    - Commit `ticket-lens@d33f98b`, shipped in `ticketlens@0.43.17` (beta). Filed 2026-11-09, ROADMAP 87.
     - Decided 2026-12-01: comments, not a shared constant; the caps serve different ends.
     - Done: both files say the caps may differ.
     - Tests: value pins for both pairs, 50 and 100; full suite 4968, 0 fail.
@@ -589,15 +589,15 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Low priority; no user-visible change.
 
 67. ~~**Harden `pr review` and `handoff` input handling.**~~ DONE 2026-12-02.
-    - Commit `ticket-lens@d2a9223`. Filed 2026-11-11, ROADMAP 88.
+    - Commit `ticket-lens@d2a9223`, shipped in `ticketlens@0.43.17` (beta). Filed 2026-11-11, ROADMAP 88.
     - Details kept local.
 
 68. ~~**Harden attachment download output.**~~ DONE 2026-12-02.
-    - Commit `ticket-lens@6c5426a`. Filed 2026-11-11, ROADMAP 89.
+    - Commit `ticket-lens@6c5426a`, shipped in `ticketlens@0.43.17` (beta). Filed 2026-11-11, ROADMAP 89.
     - Details kept local.
 
 69. ~~**Harden `pr` and budget pruner text handling.**~~ DONE 2026-12-02.
-    - Commit `ticket-lens@1205dda`. Filed 2026-11-11, ROADMAP 90.
+    - Commit `ticket-lens@1205dda`, shipped in `ticketlens@0.43.17` (beta). Filed 2026-11-11, ROADMAP 90.
     - Details kept local.
 
 70. **Bulk-set an epic (parent) on many tickets.** Filed 2026-11-11, ROADMAP 91.
