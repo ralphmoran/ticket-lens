@@ -113,7 +113,8 @@ export function createGitHubAdapter(conn, { fetcher = globalThis.fetch } = {}) {
         fetcher(`${GITHUB_API}/repos/${owner}/${repo}/issues/${number}/comments`, { headers, signal }),
       ]);
       if (!issueRes.ok) {
-        throw new Error(`GitHub API error ${issueRes.status} (${issueRes.statusText}) fetching ${key}`);
+        // No reason phrase: whatever answered (a proxy, a portal) chose it. Same rule as jira-client.
+        throw new Error(`GitHub API error ${issueRes.status} fetching ${key}`);
       }
       const raw = await issueRes.json();
       const comments = commentsRes.ok ? await commentsRes.json() : [];

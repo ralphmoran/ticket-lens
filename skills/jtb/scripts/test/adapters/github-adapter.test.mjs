@@ -812,3 +812,23 @@ describe('normalizeGitHubIssue — one-line fields cleaned once here (#63)', () 
     assert.equal(t.comments[0].author, 'c ## FORGED-commenter');
   });
 });
+
+// The reason phrase after the status code is chosen by whatever answered the
+// request (a proxy, a captive portal). It must never reach the error message,
+// the same rule jira-client follows.
+describe('GitHub adapter — failed issue fetch message', () => {
+  const failingWith = (statusText) => createGitHubAdapter(CONN, {
+    fetcher: async (url) => (url.endsWith('/comments')
+      ? makeCommentsResponse([], 200)
+      : { ...makeIssueResponse({}, 404), statusText }),
+  });
+
+  it('leaves the reason phrase out of the message', async () => {
+    await assert.rejects(failingWith('Not Found').fetchTicket('WGT-99'), (err) => err.message === 'GitHub API error 404 fetching WGT-99');
+  });
+
+  it('leaves a hostile reason phrase out of the message', async () => {
+    const hostile = '\x9b2J\x1b]0;pwn\x07 Forged';
+    await assert.rejects(failingWith(hostile).fetchTicket('WGT-99'), (err) => err.message === 'GitHub API error 404 fetching WGT-99');
+  });
+});

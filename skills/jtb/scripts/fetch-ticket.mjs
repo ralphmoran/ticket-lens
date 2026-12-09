@@ -30,6 +30,7 @@ import { readCliToken } from './lib/cli-auth.mjs';
 import { resolveTemplate } from './lib/template-resolver.mjs';
 import { parseAge } from './lib/cache-manager.mjs';
 import { createStyler } from './lib/ansi.mjs';
+import { errorText } from './lib/ticket-brief-fields.mjs';
 import { apiBase } from './lib/api-utils.mjs';
 import { isLicensed, showUpgradePrompt, readLicense } from './lib/license.mjs';
 import { SUMMARIZE_TIP } from './lib/upsell-tips.mjs';
@@ -633,7 +634,7 @@ export async function run(args, envOrOpts = process.env, fetcher = globalThis.fe
 
       printFn(md + '\n');
     } catch (err) {
-      printErrFn(`Error: ${err.message}\n`);
+      printErrFn(`Error: ${errorText(err)}\n`);
       process.exitCode = 1;
     }
     return;
@@ -711,7 +712,7 @@ export async function run(args, envOrOpts = process.env, fetcher = globalThis.fe
     try {
       ticketC = await adapterC.fetchTicket(ticketKeyArg, { depth: 0 });
     } catch (err) {
-      printErrFn(`Error fetching ${ticketKeyArg}: ${err.message}\n`);
+      printErrFn(`Error fetching ${ticketKeyArg}: ${errorText(err)}\n`);
       process.exitCode = 1;
       return;
     }
@@ -876,7 +877,7 @@ export async function run(args, envOrOpts = process.env, fetcher = globalThis.fe
           try {
             tickets.push(await adapterR.fetchTicket(key, { depth: 0 }));
           } catch (err) {
-            stderrNotes.push(`  ${sErr.yellow('⚠')} ${key}: ${err.message ?? 'fetch failed'}`);
+            stderrNotes.push(`  ${sErr.yellow('⚠')} ${key}: ${errorText(err)}`);
           }
         }
       } else {
@@ -1022,7 +1023,7 @@ export async function run(args, envOrOpts = process.env, fetcher = globalThis.fe
           try {
             tickets.push(await adapterS.fetchTicket(key, { depth: 0 }));
           } catch (err) {
-            stderrNotes.push(`  ${sErr.yellow('⚠')} ${key}: ${err.message ?? 'fetch failed'}`);
+            stderrNotes.push(`  ${sErr.yellow('⚠')} ${key}: ${errorText(err)}`);
           }
         }
       }
@@ -1458,7 +1459,7 @@ export async function run(args, envOrOpts = process.env, fetcher = globalThis.fe
 const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/.*\//, ''));
 if (isMain) {
   run(process.argv.slice(2)).catch(err => {
-    process.stderr.write(`Error: ${err.message}\n`);
+    process.stderr.write(`Error: ${errorText(err)}\n`);
     process.exitCode = 1;
   });
 }

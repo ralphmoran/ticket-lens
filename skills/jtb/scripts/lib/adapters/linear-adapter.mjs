@@ -1,5 +1,6 @@
 import { tokenize } from '../duplicate-scorer.mjs';
 import { cleanTicketFields } from '../ticket-clean.mjs';
+import { singleLine } from '../ticket-brief-fields.mjs';
 import { readAttachments } from '../attachment-uploader.mjs';
 import { isSafeRedirectUrl, validateResolvedHost, defaultLookupFor } from '../jira-client.mjs';
 import { SINGLE_PROJECT_TTL_MS, isFresh, mergeTeamLabels } from '../ticket-metadata-cache.mjs';
@@ -55,6 +56,16 @@ export function normalizeLinearIssue(raw) {
 }
 
 const RATE_LIMITED_CODE = 'RATELIMITED';
+const MAX_SERVER_TEXT_LENGTH = 300;
+// Only this much of a reply is cleaned: an error body can be megabytes long.
+const MAX_SERVER_TEXT_SCAN = 4096;
+
+// "prefix: text" with Linear's own words (response body, GraphQL error) on one
+// clean line, or just "prefix" when it sent none.
+function withServerText(prefix, text) {
+  const shown = singleLine(String(text ?? '').slice(0, MAX_SERVER_TEXT_SCAN), MAX_SERVER_TEXT_LENGTH);
+  return shown ? `${prefix}: ${shown}` : prefix;
+}
 
 async function gql(query, variables, { token, fetcher, signal }) {
   const res = await fetcher(LINEAR_API, {
@@ -70,15 +81,19 @@ async function gql(query, variables, { token, fetcher, signal }) {
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
     // status and rateLimit let a batch tell a halting failure (401, rate limit) from a one-ticket failure.
-    throw Object.assign(new Error(`Linear API error ${res.status} (${res.statusText})${detail ? ': ' + detail.slice(0, 300) : ''}`), {
+    // The reason phrase is left out (same rule as jira-client); the rate-limit check reads the raw body.
+    throw Object.assign(new Error(withServerText(`Linear API error ${res.status}`, detail)), {
       status: res.status,
       ...(res.status === 429 || detail.includes(RATE_LIMITED_CODE) ? { rateLimit: {} } : {}),
     });
   }
-  const { data, errors } = await res.json();
+  // A parse error quotes the reply, so it is reported through the same cleaning.
+  const { data, errors } = await res.json().catch((err) => {
+    throw new Error(withServerText('Linear API returned invalid JSON', err?.message));
+  });
   // A GraphQL error inside a 200 is a rejected request, never a network failure: report it as a terminal 400.
   if (errors?.length) {
-    throw Object.assign(new Error(`Linear GraphQL error: ${errors[0].message}`), {
+    throw Object.assign(new Error(withServerText('Linear GraphQL error', errors[0].message)), {
       status: 400,
       ...(errors[0].extensions?.code === RATE_LIMITED_CODE ? { rateLimit: {} } : {}),
     });

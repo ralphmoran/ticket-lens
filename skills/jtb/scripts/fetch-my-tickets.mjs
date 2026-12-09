@@ -18,6 +18,7 @@ import { resolve as resolvePath, dirname } from 'node:path';
 import { createSpinner } from './lib/spinner.mjs';
 import { createSession } from './lib/banner.mjs';
 import { classifyError } from './lib/error-classifier.mjs';
+import { errorText } from './lib/ticket-brief-fields.mjs';
 import { runInteractiveList } from './lib/interactive-list.mjs';
 import { promptProfileSelect } from './lib/profile-picker.mjs';
 import { printTriageHelp } from './lib/help.mjs';
@@ -614,7 +615,7 @@ export async function run(args, envOrOpts = process.env, fetcher = globalThis.fe
 const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/.*\//, ''));
 if (isMain) {
   run(process.argv.slice(2)).catch(err => {
-    process.stderr.write(`Error: ${err.message}\n`);
+    process.stderr.write(`Error: ${errorText(err)}\n`);
     process.exitCode = 1;
   });
 }

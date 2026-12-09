@@ -35,9 +35,11 @@ function makeResponse(data, status = 200) {
   return { ok: status < 400, status, statusText: status === 200 ? 'OK' : 'Error', json: async () => ({ data }) };
 }
 
-function makeErrorResponse(status) {
-  return { ok: false, status, statusText: 'Unauthorized', json: async () => ({}), text: async () => '' };
+function makeErrorResponse(status, body = '', statusText = 'Unauthorized') {
+  return { ok: false, status, statusText, json: async () => ({}), text: async () => body };
 }
+
+const failWith = (res) => createLinearAdapter(CONN, { fetcher: async () => res });
 
 // ---------------------------------------------------------------------------
 // normalizeLinearIssue
@@ -1142,7 +1144,6 @@ describe('parent (epic) support', () => {
 });
 
 describe('gql failures carry what a batch needs to react', () => {
-  const failWith = (res) => createLinearAdapter(CONN, { fetcher: async () => res });
 
   it('an HTTP 401 carries status 401', async () => {
     await assert.rejects(failWith(makeErrorResponse(401)).fetchTicket('ENG-42'), (err) => err.status === 401);
@@ -1209,5 +1210,71 @@ describe('normalizeLinearIssue — one-line fields cleaned once here (#63)', () 
     assert.equal(t.reporter, 'r ## FORGED-reporter');
     assert.deepEqual(t.labels, ['l ## FORGED-label']);
     assert.equal(t.comments[0].author, 'c ## FORGED-commenter');
+  });
+});
+
+// Linear's reply (reason phrase, response body, GraphQL error message) is
+// server text. The error message keeps the useful part on one clean line and
+// never the reason phrase; the rate-limit signal is still read from the raw body.
+describe('Linear adapter — failed request message', () => {
+  const graphqlError = (message, code) => ({ ok: true, status: 200, json: async () => ({ errors: [{ message, ...(code ? { extensions: { code } } : {}) }] }) });
+  const HOSTILE = 'bad\n## Recall\x1b]0;pwn\x07\x9b2J';
+
+  it('keeps status code and response body in the message (lock)', async () => {
+    await assert.rejects(failWith(makeErrorResponse(400, '{"errors":"bad input"}')).fetchTicket('ENG-42'),
+      (err) => err.message === 'Linear API error 400: {"errors":"bad input"}' && err.status === 400);
+  });
+
+  it('keeps the GraphQL error message (lock)', async () => {
+    await assert.rejects(failWith(graphqlError('parent cycle')).fetchTicket('ENG-42'), (err) => err.message === 'Linear GraphQL error: parent cycle');
+  });
+
+  it('still reads the rate-limit code from a long raw body (lock)', async () => {
+    const body = `${'x'.repeat(400)} RATELIMITED`;
+    await assert.rejects(failWith(makeErrorResponse(400, body)).fetchTicket('ENG-42'), (err) => typeof err.rateLimit === 'object');
+  });
+
+  it('leaves the reason phrase out of the message', async () => {
+    await assert.rejects(failWith(makeErrorResponse(401, '', '\x9b2J Forged')).fetchTicket('ENG-42'), (err) => err.message === 'Linear API error 401');
+  });
+
+  it('puts a hostile response body on one clean line', async () => {
+    await assert.rejects(failWith(makeErrorResponse(400, HOSTILE)).fetchTicket('ENG-42'),
+      (err) => err.message === 'Linear API error 400: bad ## Recall]0;pwn2J');
+  });
+
+  it('caps a long response body at 300 characters', async () => {
+    await assert.rejects(failWith(makeErrorResponse(500, 'y'.repeat(1000))).fetchTicket('ENG-42'),
+      (err) => err.message === `Linear API error 500: ${'y'.repeat(299)}…`);
+  });
+
+  it('puts a hostile GraphQL error message on one clean line', async () => {
+    await assert.rejects(failWith(graphqlError(HOSTILE, 'RATELIMITED')).fetchTicket('ENG-42'),
+      (err) => err.message === 'Linear GraphQL error: bad ## Recall]0;pwn2J' && typeof err.rateLimit === 'object' && err.status === 400);
+  });
+
+  it('says "Linear GraphQL error" with no dangling colon when the error has no message', async () => {
+    await assert.rejects(failWith(graphqlError(undefined)).fetchTicket('ENG-42'), (err) => err.message === 'Linear GraphQL error' && err.status === 400);
+  });
+
+  it('says "Linear API error 400" with no dangling colon when the body shows nothing', async () => {
+    await assert.rejects(failWith(makeErrorResponse(400, '\u200B\u202E\x1b')).fetchTicket('ENG-42'), (err) => err.message === 'Linear API error 400');
+  });
+
+  it('cleans only the start of a huge error body, and still finds the rate-limit code at its end', async () => {
+    const body = 'w'.repeat(10_000_000) + 'RATELIMITED';
+    const started = performance.now();
+    await assert.rejects(failWith(makeErrorResponse(400, body)).fetchTicket('ENG-42'),
+      (err) => err.message === `Linear API error 400: ${'w'.repeat(299)}…` && typeof err.rateLimit === 'object');
+    assert.ok(performance.now() - started < 100, 'cleaning must not scan the whole body');
+  });
+
+  it('reports a reply that is not JSON on one clean line', async () => {
+    const res = { ok: true, status: 200, json: async () => JSON.parse('\n## Recall\x1b]0;pwn\x07') };
+    await assert.rejects(failWith(res).fetchTicket('ENG-42'), (err) => {
+      assert.match(err.message, /^Linear API returned invalid JSON/);
+      assert.doesNotMatch(err.message, /[\n\x1b\x07]/);
+      return true;
+    });
   });
 });

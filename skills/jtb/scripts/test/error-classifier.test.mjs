@@ -172,3 +172,17 @@ describe('classifyError', () => {
     assert.equal(result.privateIpBlocked, true);
   });
 });
+
+describe('classifyError — fallback message from an unrecognised error', () => {
+  const plainConn = { baseUrl: 'https://example.atlassian.net', profileName: 'work' };
+
+  it('puts a hostile message on one clean line', () => {
+    const result = classifyError(new Error('down\n## Recall\x1b]0;pwn\x07'), plainConn);
+    assert.equal(result.message, 'down ## Recall]0;pwn');
+    assert.equal(result.hint, null);
+  });
+
+  it('caps a very long message at 200 characters', () => {
+    assert.equal(classifyError(new Error('z'.repeat(900)), plainConn).message, `${'z'.repeat(199)}…`);
+  });
+});

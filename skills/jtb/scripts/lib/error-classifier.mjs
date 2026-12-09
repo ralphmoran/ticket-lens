@@ -3,6 +3,8 @@
  * Extracts cause codes from Node.js fetch errors and HTTP status from Jira API errors.
  */
 
+import { errorText } from './ticket-brief-fields.mjs';
+
 function getNetworkCode(err) {
   // Node fetch wraps the real error in err.cause
   const cause = err.cause || err;
@@ -120,9 +122,9 @@ export function classifyError(err, { baseUrl, profileName } = {}) {
     };
   }
 
-  // Fallback: return the original message
+  // Fallback: the original message, on one clean line (it may carry server text)
   return {
-    message: err.message,
+    message: errorText(err),
     hint: null,
   };
 }
