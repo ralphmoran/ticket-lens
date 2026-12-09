@@ -59,6 +59,8 @@ export function printHelp({ stream = process.stdout } = {}) {
     `    ${s.brand('ticketlens')} transition ${s.dim('<TICKET-KEY> [--target=... --confirm]')}  Move ticket status  ${s.dim('[Pro]')}`,
     `    ${s.brand('ticketlens')} assign ${s.dim('<TICKET-KEY> --to=me')}      Assign a ticket to yourself or (Jira) another dev  ${s.dim('[Pro]')}`,
     `    ${s.brand('ticketlens')} worklog ${s.dim('<KEY=DURATION ...> [--comment=... --started=...] --confirm')}  Log time on Jira tickets  ${s.dim('[Pro] [Jira only]')}`,
+    `    ${s.brand('ticketlens')} worklogs ${s.dim('<KEY ...> [--from=YYYY-MM-DD --to=YYYY-MM-DD]')}  Read time logged, who and when, versus the estimate  ${s.dim('[Jira only]')}`,
+    `    ${s.brand('ticketlens')} timesheet ${s.dim('[--from=YYYY-MM-DD --to=YYYY-MM-DD] [--user=NAME]')}  Your logged time by day and ticket; ${s.dim('--user')} is Team  ${s.dim('[Jira only]')}`,
     `    ${s.brand('ticketlens')} parent ${s.dim('<EPIC-KEY> <CHILD-KEY ...> [--confirm]')}  Put many tickets under one epic  ${s.dim('[Pro]')}`,
     `    ${s.brand('ticketlens')} plan ${s.dim('<KEY ...> [--sprint=ID|NAME|none] [--team=UUID|URL|none] [--confirm]')}  Set sprint and team on many tickets  ${s.dim('[Pro] [Jira Cloud]')}`,
     `    ${s.brand('ticketlens')} search ${s.dim('<TERM ...> [--project=KEY] | --jql="..."')}  Search Jira tickets, plain terms or raw JQL  ${s.dim('[Jira only]')}`,
@@ -655,12 +657,12 @@ export function printMcpHelp({ stream = process.stdout } = {}) {
     `  native tools — ${s.cyan('fetch')}, ${s.cyan('triage')}, ${s.cyan('compliance')}, ${s.cyan('review')}, ${s.cyan('standup')}, ${s.cyan('pr')}, ${s.cyan('stats')}, ${s.cyan('history')},`,
     `  ${s.cyan('collisions')}, ${s.cyan('ledger')}, ${s.cyan('doctor')}, ${s.cyan('issue_types')}, ${s.cyan('recall_add')}, ${s.cyan('recall_update')}, ${s.cyan('recall_delete')},`,
     `  ${s.cyan('recall_search')}, ${s.cyan('ticket_comment')}, ${s.cyan('ticket_transition')}, ${s.cyan('ticket_assign')},`,
-    `  ${s.cyan('ticket_duplicates')}, ${s.cyan('ticket_search')}, ${s.cyan('ticket_link')}, ${s.cyan('ticket_update')}, ${s.cyan('ticket_create')}, ${s.cyan('ticket_worklog')}, ${s.cyan('ticket_parent')}, ${s.cyan('ticket_plan')} — every CLI action`,
+    `  ${s.cyan('ticket_duplicates')}, ${s.cyan('ticket_search')}, ${s.cyan('ticket_link')}, ${s.cyan('ticket_update')}, ${s.cyan('ticket_create')}, ${s.cyan('ticket_worklog')}, ${s.cyan('ticket_worklogs')}, ${s.cyan('ticket_timesheet')}, ${s.cyan('ticket_parent')}, ${s.cyan('ticket_plan')} — every CLI action`,
     `  now has an MCP tool, for any MCP-compatible AI harness, not just Claude Code.`,
     `  Thin adapter over the same code as ${s.cyan('TICKET-KEY')}/${s.cyan('doctor')}/${s.cyan('triage')}/${s.cyan('compliance')}/${s.cyan('review')}/`,
     `  ${s.cyan('standup')}/${s.cyan('pr')}/${s.cyan('stats')}/${s.cyan('history')}/${s.cyan('collisions')}/${s.cyan('ledger')}/${s.cyan('issue-types')}/${s.cyan('note add')}/${s.cyan('note patch')}/`,
     `  ${s.cyan('note delete')}/${s.cyan('recall')}/${s.cyan('comment')}/${s.cyan('transition')}/${s.cyan('assign')}/${s.cyan('duplicates')}/${s.cyan('link')}/`,
-    `  ${s.cyan('update')}/${s.cyan('create')}/${s.cyan('worklog')}/${s.cyan('parent')}/${s.cyan('plan')}/${s.cyan('search')} above.`,
+    `  ${s.cyan('update')}/${s.cyan('create')}/${s.cyan('worklog')}/${s.cyan('worklogs')}/${s.cyan('timesheet')}/${s.cyan('parent')}/${s.cyan('plan')}/${s.cyan('search')} above.`,
     `  ${s.cyan('fetch')}, ${s.cyan('doctor')}, and ${s.cyan('standup')} are Free; ${s.cyan('triage')} is Free with some Pro/Team-gated`,
     `  options (see ${s.cyan('ticketlens triage --help')}); ${s.cyan('compliance')} and ${s.cyan('pr')} are Free, sharing a`,
     `  3-checks/month cap on their requirements-coverage section, Pro unlimited; ${s.cyan('pr')}'s`,
@@ -682,6 +684,8 @@ export function printMcpHelp({ stream = process.stdout } = {}) {
     `  \`to\` first and needs \`confirm: true\` once it matches exactly one candidate;`,
     `  ${s.cyan('ticket_worklog')} is Jira-only, logs as you only, and writes nothing without`,
     `  \`confirm: true\` (it previews instead) — a worklog cannot be deleted through TicketLens;`,
+    `  ${s.cyan('ticket_worklogs')} is read-only and Free, Jira only: it reads the time logged on up to 20 tickets;`,
+    `  ${s.cyan('ticket_timesheet')} is read-only, Jira only: your own logged time by day is Free, its \`user\` needs a Team license;`,
     `  ${s.cyan('ticket_parent')} sets one epic on up to 50 tickets (Jira/Linear), refuses sub-tasks, and`,
     `  writes nothing without \`confirm: true\` (it previews instead);`,
     `  ${s.cyan('ticket_plan')} sets a sprint and/or team on up to 50 tickets (Jira Cloud only), refuses sub-tasks,`,
@@ -854,6 +858,68 @@ export function printWorklogHelp({ stream = process.stdout } = {}) {
     `    ${s.dim('$')} ticketlens worklog PROJ-123=1h30m`,
     `    ${s.dim('$')} ticketlens worklog PROJ-123=1h30m --confirm`,
     `    ${s.dim('$')} ticketlens worklog PROJ-1=2h PROJ-2=45m --comment="Sprint work" --confirm`,
+    '',
+  ];
+  stream.write(lines.join('\n') + '\n');
+}
+
+export function printWorklogsHelp({ stream = process.stdout } = {}) {
+  const s = createStyler({ isTTY: stream.isTTY });
+  const lines = [
+    '',
+    `  ${s.bold(s.brand('ticketlens'))} ${s.bold('worklogs')} ${s.dim('KEY [KEY ...] [--from=YYYY-MM-DD] [--to=YYYY-MM-DD]')}  ${s.dim('[Jira only]')}`,
+    '',
+    `  Read the time logged on Jira tickets. Read-only, Free tier. Writes nothing.`,
+    `  Jira only — GitHub and Linear have no worklog API, so those tickets are refused.`,
+    `  Per ticket: Jira's own spent, estimate and remaining, then every entry (day, who, how long,`,
+    `  note) oldest first, then the total, split by person when more than one worked on it.`,
+    '',
+    `  Totals add up the entries Jira shows you. An entry restricted to a group you are not in is`,
+    `  not sent, so when Jira reports more time than the entries add up to, that is said.`,
+    `  Days are your local calendar days. Shows the latest 100 entries per ticket.`,
+    '',
+    `  ${s.bold('OPTIONS')}`,
+    '',
+    `    ${s.brand('KEY')}                One or more tickets, e.g. ${s.dim('PROJ-1 PROJ-2')}. Max 20 per call.`,
+    `    ${s.brand('--from')}=${s.dim('YYYY-MM-DD')}  Only entries started on or after this day ${s.dim('(optional)')}`,
+    `    ${s.brand('--to')}=${s.dim('YYYY-MM-DD')}    Only entries started on or before this day ${s.dim('(optional)')}`,
+    `    ${s.brand('--profile')}=${s.dim('NAME')}     Connection profile to use ${s.dim('(optional)')}`,
+    `    ${s.brand('-h')}, ${s.brand('--help')}       Show this help`,
+    '',
+    `  ${s.bold('EXAMPLES')}`,
+    '',
+    `    ${s.dim('$')} ticketlens worklogs PROJ-123`,
+    `    ${s.dim('$')} ticketlens worklogs PROJ-1 PROJ-2 --from=2026-12-01 --to=2026-12-07`,
+    '',
+  ];
+  stream.write(lines.join('\n') + '\n');
+}
+
+export function printTimesheetHelp({ stream = process.stdout } = {}) {
+  const s = createStyler({ isTTY: stream.isTTY });
+  const lines = [
+    '',
+    `  ${s.bold(s.brand('ticketlens'))} ${s.bold('timesheet')} ${s.dim('[--from=YYYY-MM-DD] [--to=YYYY-MM-DD] [--user=NAME]')}  ${s.dim('[Jira only]')}`,
+    '',
+    `  Your logged time over a range of days, by day and ticket, with totals. Read-only, Free tier.`,
+    `  Jira only — GitHub and Linear have no worklog API. Writes nothing.`,
+    `  Default range: the Monday of this week through today. At most 31 days.`,
+    `  Days are your local calendar days. Only the entries Jira shows you are counted.`,
+    '',
+    `  ${s.bold('OPTIONS')}`,
+    '',
+    `    ${s.brand('--from')}=${s.dim('YYYY-MM-DD')}  First day ${s.dim('(optional; default Monday of this week)')}`,
+    `    ${s.brand('--to')}=${s.dim('YYYY-MM-DD')}    Last day ${s.dim('(optional; default today)')}`,
+    `    ${s.brand('--user')}=${s.dim('NAME')}       Someone else's time, by full display name or account id ${s.dim('[Team]')}`,
+    `                       Jira does not report an unknown name as an error: if nothing shows, check the spelling.`,
+    `    ${s.brand('--profile')}=${s.dim('NAME')}     Connection profile to use ${s.dim('(optional)')}`,
+    `    ${s.brand('-h')}, ${s.brand('--help')}       Show this help`,
+    '',
+    `  ${s.bold('EXAMPLES')}`,
+    '',
+    `    ${s.dim('$')} ticketlens timesheet`,
+    `    ${s.dim('$')} ticketlens timesheet --from=2026-12-01 --to=2026-12-07`,
+    `    ${s.dim('$')} ticketlens timesheet --user="Bo Lee" --from=2026-12-01`,
     '',
   ];
   stream.write(lines.join('\n') + '\n');

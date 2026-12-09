@@ -30,7 +30,7 @@ import {
   printCollisionsHelp, printStatsHelp, printIssueTypesHelp, printDoctorHelp,
   printCloudKeysHelp,
   printNoteHelp, printRecallHelp, printMcpHelp,
-  printCommentHelp, printTransitionHelp, printAssignHelp, printWorklogHelp, printParentHelp, printPlanHelp, printSearchHelp, printDuplicatesHelp, printLinkHelp, printUpdateHelp, printCreateHelp,
+  printCommentHelp, printTransitionHelp, printAssignHelp, printWorklogHelp, printWorklogsHelp, printTimesheetHelp, printParentHelp, printPlanHelp, printSearchHelp, printDuplicatesHelp, printLinkHelp, printUpdateHelp, printCreateHelp,
 } from '../skills/jtb/scripts/lib/help.mjs';
 import { runStats } from '../skills/jtb/scripts/lib/run-stats.mjs';
 import { runIssueTypes } from '../skills/jtb/scripts/lib/run-issue-types.mjs';
@@ -924,6 +924,32 @@ switch (command) {
       process.stderr.write(`Error: ${err.message}\n`);
       process.exitCode = 1;
       reportError(err, 'worklog');
+    });
+    break;
+  }
+
+  case 'worklogs': {
+    if (cmdArgs.includes('--help') || cmdArgs.includes('-h')) { printWorklogsHelp(); break; }
+    const { runTicketWorklogs } = await import('../skills/jtb/scripts/lib/ticket-worklogs.mjs');
+    runTicketWorklogs(cmdArgs).then(({ ok }) => {
+      if (!ok) process.exitCode = 1;
+    }).catch(err => {
+      process.stderr.write(`Error: ${err.message}\n`);
+      process.exitCode = 1;
+      reportError(err, 'worklogs');
+    });
+    break;
+  }
+
+  case 'timesheet': {
+    if (cmdArgs.includes('--help') || cmdArgs.includes('-h')) { printTimesheetHelp(); break; }
+    const { runTicketTimesheet } = await import('../skills/jtb/scripts/lib/ticket-timesheet.mjs');
+    runTicketTimesheet(cmdArgs).then(({ ok }) => {
+      if (!ok) process.exitCode = 1;
+    }).catch(err => {
+      process.stderr.write(`Error: ${err.message}\n`);
+      process.exitCode = 1;
+      reportError(err, 'timesheet');
     });
     break;
   }

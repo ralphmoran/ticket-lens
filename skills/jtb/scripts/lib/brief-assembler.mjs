@@ -6,6 +6,7 @@ import { formatTable } from './table-formatter.mjs';
 import { formatSize } from './attachment-downloader.mjs';
 import { timeAgo, truncate, escapeLeadingHeading } from './config.mjs';
 import { labelsText, relationText, singleLine, blockText, dateOnly } from './ticket-brief-fields.mjs';
+import { timeTrackingText } from './time-tracking.mjs';
 
 export function assembleBrief(ticket, codeRefs = null, templateSections = null, recallNotes = null, recallMoreCount = 0, gaps = null, recallStrictness = 'balanced') {
   const s = templateSections;
@@ -14,6 +15,8 @@ export function assembleBrief(ticket, codeRefs = null, templateSections = null, 
 
   const meta = [`**Type:** ${singleLine(ticket.type)}`, `**Status:** ${singleLine(ticket.status)}`, `**Priority:** ${singleLine(ticket.priority)}`, `**Assignee:** ${singleLine(ticket.assignee ?? 'Unassigned')}`, `**Reporter:** ${singleLine(ticket.reporter ?? 'Unknown')}`];
   if (ticket.sprint)  meta.push(`**Sprint:** ${singleLine(ticket.sprint)}`);
+  const time = timeTrackingText(ticket.timeTracking);
+  if (time) meta.push(`**Time:** ${time}`);
   if (ticket.created) meta.push(`**Created:** ${dateOnly(ticket.created)}`);
   if (ticket.updated) meta.push(`**Updated:** ${dateOnly(ticket.updated)}`);
   const labels = labelsText(ticket);

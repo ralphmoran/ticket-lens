@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createJiraAdapter } from '../lib/adapters/jira-adapter.mjs';
+import { createGitHubAdapter } from '../lib/adapters/github-adapter.mjs';
+import { createLinearAdapter } from '../lib/adapters/linear-adapter.mjs';
 
 const CONN = {
   baseUrl: 'https://jira.example.com',
@@ -116,6 +118,42 @@ describe('createJiraAdapter — logWork', () => {
   it('still blocks a private-IP-resolving host by default (regression)', async () => {
     const adapter = createJiraAdapter({ ...CONN }, { fetcher: jsonFetcher({ id: '79' }) });
     await assert.rejects(() => adapter.logWork('TEST-1', ENTRY, { lookup: privateLookup }), /blocked address/);
+  });
+});
+
+describe('createJiraAdapter — listWorklogs (#75)', () => {
+  const page = { startAt: 0, maxResults: 100, total: 1, worklogs: [{ id: '5', author: { name: 'ana', displayName: 'Ana' }, started: '2026-12-07T12:00:00.000+0000', timeSpentSeconds: 600, comment: 'x' }] };
+
+  it('reads through getWorklogs with the bound env, PAT auth, and v2 for Server/DC', async () => {
+    let captured;
+    const fetcher = async (url, opts) => { captured = { url, opts }; return { ok: true, status: 200, headers: { get: () => null }, json: async () => page }; };
+    const adapter = createJiraAdapter(CONN, { fetcher });
+    const { entries } = await adapter.listWorklogs('TEST-1');
+    assert.match(captured.url, /\/rest\/api\/2\/issue\/TEST-1\/worklog\?/);
+    assert.equal(captured.opts.method, 'GET');
+    assert.equal(captured.opts.headers.Authorization, 'Bearer tok');
+    assert.equal(entries[0].authorLogin, 'ana');
+  });
+
+  it('uses v3 and the range parameters for a Cloud connection', async () => {
+    let captured;
+    const fetcher = async (url) => { captured = url; return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ ...page, worklogs: [] , total: 0 }) }; };
+    const adapter = createJiraAdapter({ baseUrl: 'https://x.atlassian.net', auth: 'cloud', email: 'a@b.c', apiToken: 't' }, { fetcher });
+    await adapter.listWorklogs('TEST-1', { startedAfter: 1000 });
+    assert.match(captured, /\/rest\/api\/3\/issue\/TEST-1\/worklog\?/);
+    assert.equal(new URL(captured).searchParams.get('startedAfter'), '1000');
+  });
+
+  it('threads conn.allowPrivateIp, and still blocks a private-IP host by default', async () => {
+    const allowed = createJiraAdapter({ ...CONN, allowPrivateIp: true }, { fetcher: jsonFetcher(page) });
+    await assert.doesNotReject(() => allowed.listWorklogs('TEST-1', {}, { lookup: privateLookup }));
+    const blocked = createJiraAdapter({ ...CONN }, { fetcher: jsonFetcher(page) });
+    await assert.rejects(() => blocked.listWorklogs('TEST-1', {}, { lookup: privateLookup }), /blocked address/);
+  });
+
+  it('GitHub and Linear adapters have no listWorklogs, so a caller can refuse them', () => {
+    assert.equal(createGitHubAdapter({ baseUrl: 'https://github.com/acme/app', apiToken: 't' }).listWorklogs, undefined);
+    assert.equal(createLinearAdapter({ baseUrl: 'https://linear.app/acme', apiToken: 'k' }).listWorklogs, undefined);
   });
 });
 

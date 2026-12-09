@@ -29,6 +29,8 @@ import { runTicketWorklogEntries } from './ticket-worklog.mjs';
 import { runTicketParentChildren } from './ticket-parent.mjs';
 import { runTicketPlanKeys } from './ticket-plan.mjs';
 import { runTicketSearchQuery } from './ticket-search.mjs';
+import { runTicketWorklogsQuery } from './ticket-worklogs.mjs';
+import { runTicketTimesheetQuery } from './ticket-timesheet.mjs';
 import { run as runFetchTicket } from '../fetch-ticket.mjs';
 import { run as runTriage } from '../fetch-my-tickets.mjs';
 import { runStats } from './run-stats.mjs';
@@ -549,6 +551,39 @@ async function callTicketWorklog(args, { configDir, runTicketWorklogFn }) {
   return ok ? { content } : { isError: true, content };
 }
 
+/** Tickets and dates go to the runner as structured data, so none of them can become a flag. */
+async function callTicketWorklogs(args, { configDir, runTicketWorklogsFn }) {
+  const shapeOk = isStringArray(args.tickets)
+    && ['from', 'to', 'profile'].every((name) => args[name] === undefined || typeof args[name] === 'string');
+  if (!shapeOk) {
+    return { isError: true, content: [{ type: 'text', text: 'Invalid arguments: tickets is an array of strings; from, to and profile are strings.' }] };
+  }
+  if (args.tickets.length === 0) {
+    return { isError: true, content: [{ type: 'text', text: 'Missing required argument: tickets (a non-empty array of ticket keys)' }] };
+  }
+  const capture = capturingStream();
+  const { ok } = await runTicketWorklogsFn(
+    { tickets: args.tickets, from: args.from, to: args.to, profile: args.profile },
+    { configDir, stream: capture },
+  );
+  const content = [{ type: 'text', text: capture.text }];
+  return ok ? { content } : { isError: true, content };
+}
+
+/** Dates and the name go to the runner as structured data; the Team check for `user` lives in the runner. */
+async function callTicketTimesheet(args, { configDir, runTicketTimesheetFn }) {
+  if (!['from', 'to', 'user', 'profile'].every((name) => args[name] === undefined || typeof args[name] === 'string')) {
+    return { isError: true, content: [{ type: 'text', text: 'Invalid arguments: from, to, user and profile are strings.' }] };
+  }
+  const capture = capturingStream();
+  const { ok } = await runTicketTimesheetFn(
+    { from: args.from, to: args.to, user: args.user, profile: args.profile },
+    { configDir, stream: capture },
+  );
+  const content = [{ type: 'text', text: capture.text }];
+  return ok ? { content } : { isError: true, content };
+}
+
 async function callTicketDuplicates(args, { configDir, runTicketDuplicatesFn }) {
   if (!args.ticket) {
     return { isError: true, content: [{ type: 'text', text: 'Missing required argument: ticket' }] };
@@ -734,6 +769,8 @@ async function handleToolsCall(params, deps) {
   if (name === 'ticket_transition') return callTicketTransition(args, deps);
   if (name === 'ticket_assign') return callTicketAssign(args, deps);
   if (name === 'ticket_worklog') return callTicketWorklog(args, deps);
+  if (name === 'ticket_worklogs') return callTicketWorklogs(args, deps);
+  if (name === 'ticket_timesheet') return callTicketTimesheet(args, deps);
   if (name === 'ticket_parent') return callTicketParent(args, deps);
   if (name === 'ticket_plan') return callTicketPlan(args, deps);
   if (name === 'ticket_search') return callTicketSearch(args, deps);
@@ -811,6 +848,8 @@ export function runMcpServer({
   runTicketTransitionFn = runTicketTransition,
   runTicketAssignFn = runTicketAssign,
   runTicketWorklogFn = runTicketWorklogEntries,
+  runTicketWorklogsFn = runTicketWorklogsQuery,
+  runTicketTimesheetFn = runTicketTimesheetQuery,
   runTicketParentFn = runTicketParentChildren,
   runTicketPlanFn = runTicketPlanKeys,
   runTicketSearchFn = runTicketSearchQuery,
@@ -830,7 +869,7 @@ export function runMcpServer({
   // Assembled once and passed straight through handleMessage to handleToolsCall,
   // which is the only place the individual functions are read — so a new tool
   // needs its dependency named here and in the parameter list above, nowhere else.
-  const deps = { configDir, runFetchTicketFn, runTriageFn, runDoctorFn, runStatsFn, runIssueTypesFn, runHistoryFn, runCollisionsFn, runNoteAddFn, runNotePatchFn, runNoteDeleteFn, runRecallFn, runTicketCommentFn, runTicketTransitionListFn, runTicketTransitionFn, runTicketAssignFn, runTicketWorklogFn, runTicketParentFn, runTicketPlanFn, runTicketSearchFn, runTicketDuplicatesFn, runTicketLinkListFn, runTicketLinkFn, runTicketUpdateFn, runTicketCreateFn };
+  const deps = { configDir, runFetchTicketFn, runTriageFn, runDoctorFn, runStatsFn, runIssueTypesFn, runHistoryFn, runCollisionsFn, runNoteAddFn, runNotePatchFn, runNoteDeleteFn, runRecallFn, runTicketCommentFn, runTicketTransitionListFn, runTicketTransitionFn, runTicketAssignFn, runTicketWorklogFn, runTicketWorklogsFn, runTicketTimesheetFn, runTicketParentFn, runTicketPlanFn, runTicketSearchFn, runTicketDuplicatesFn, runTicketLinkListFn, runTicketLinkFn, runTicketUpdateFn, runTicketCreateFn };
 
   const rl = readline.createInterface({ input: stdin, terminal: false });
   let queue = Promise.resolve();

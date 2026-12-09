@@ -307,3 +307,72 @@ describe('SKILL.md — duplicates hedges both directions (M-11)', () => {
     assert.match(duplicatesProse(), /miss|not a guarantee|no proof/i);
   });
 });
+
+describe('SKILL.md — write-back section documents reading worklogs and timesheets (backlog #75)', () => {
+  const bulletsAfter = (lead) => {
+    const section = writeBackSection();
+    const start = section.indexOf(lead);
+    assert.notEqual(start, -1, `expected the lead line ${lead}`);
+    const block = section.slice(start).split('\n\n')[0];
+    return { block, bullets: block.split('\n').filter((l) => l.startsWith('- ')) };
+  };
+
+  it('lists worklogs and timesheet in the bash example block, marked read-only', () => {
+    const section = writeBackSection();
+    assert.match(section, /ticketlens worklogs \S+[^\n]*#[^\n]*read-only/i);
+    assert.match(section, /ticketlens worklogs [^\n]*--from=/);
+    assert.match(section, /ticketlens timesheet[^\n]*#[^\n]*read-only/i);
+    assert.match(section, /ticketlens timesheet [^\n]*--user=/);
+  });
+
+  it('documents worklogs as short bullets of 15 words or fewer', () => {
+    const { bullets } = bulletsAfter('`worklogs KEY');
+    assert.ok(bullets.length >= 6, `expected a bullet list, found ${bullets.length} bullets`);
+    for (const bullet of bullets) {
+      const words = bullet.slice(2).trim().split(/\s+/).length;
+      assert.ok(words <= 15, `bullet has ${words} words: ${bullet}`);
+    }
+  });
+
+  it('worklogs bullets state Free, Jira only, the 20-ticket cap, restricted entries, and the brief Time item', () => {
+    const { block } = bulletsAfter('`worklogs KEY');
+    assert.match(block, /Free/);
+    assert.match(block, /Jira only/i);
+    assert.match(block, /\b20 tickets\b/);
+    assert.match(block, /restricted/i);
+    assert.match(block, /Time/);
+  });
+
+  it('documents timesheet as short bullets of 15 words or fewer', () => {
+    const { bullets } = bulletsAfter('`timesheet [');
+    assert.ok(bullets.length >= 6, `expected a bullet list, found ${bullets.length} bullets`);
+    for (const bullet of bullets) {
+      const words = bullet.slice(2).trim().split(/\s+/).length;
+      assert.ok(words <= 15, `bullet has ${words} words: ${bullet}`);
+    }
+  });
+
+  it('timesheet bullets state Free for your own, Team for --user, the 31-day cap, and the silent unknown name', () => {
+    const { block } = bulletsAfter('`timesheet [');
+    assert.match(block, /Free/);
+    assert.match(block, /--user[^\n]*Team/);
+    assert.match(block, /31 days/);
+    assert.match(block, /unknown name/i);
+    assert.match(block, /Monday/);
+  });
+
+  it('tells the AI never to guess a name, and to ask the user for the full display name', () => {
+    const { block } = bulletsAfter('`timesheet [');
+    assert.match(block, /never guess|do not guess/i);
+  });
+
+  it('names the ticket_worklogs and ticket_timesheet MCP tools in the use-MCP-not-bash callout', () => {
+    assert.match(writeBackSection(), /`ticket_worklogs`\/`ticket_timesheet`/);
+  });
+
+  it('is bumped past 0.53.0 so update-skill propagates the worklog read docs', () => {
+    const m = SKILL_MD.match(/jtb-skill-version:\s*([\d.]+)/);
+    assert.ok(m, 'expected a jtb-skill-version marker on line 1');
+    assert.notEqual(m[1], '0.53.0', 'marker must move past the pre-worklogs version');
+  });
+});

@@ -74,7 +74,7 @@ describe('mcp-server', () => {
     it('returns exactly fetch, recall_add, recall_search, ticket_comment, ticket_transition with valid JSON Schema params', async () => {
       const { messages } = await drive([{ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }], { configDir });
       const names = messages[0].result.tools.map((t) => t.name).sort();
-      assert.deepEqual(names, ['collisions', 'compliance', 'doctor', 'fetch', 'history', 'issue_types', 'ledger', 'pr', 'recall_add', 'recall_delete', 'recall_search', 'recall_update', 'review', 'standup', 'stats', 'ticket_assign', 'ticket_comment', 'ticket_create', 'ticket_duplicates', 'ticket_link', 'ticket_parent', 'ticket_plan', 'ticket_search', 'ticket_transition', 'ticket_update', 'ticket_worklog', 'triage']);
+      assert.deepEqual(names, ['collisions', 'compliance', 'doctor', 'fetch', 'history', 'issue_types', 'ledger', 'pr', 'recall_add', 'recall_delete', 'recall_search', 'recall_update', 'review', 'standup', 'stats', 'ticket_assign', 'ticket_comment', 'ticket_create', 'ticket_duplicates', 'ticket_link', 'ticket_parent', 'ticket_plan', 'ticket_search', 'ticket_timesheet', 'ticket_transition', 'ticket_update', 'ticket_worklog', 'ticket_worklogs', 'triage']);
       for (const tool of messages[0].result.tools) {
         assert.equal(tool.inputSchema.type, 'object');
         assert.ok(tool.inputSchema.properties, `${tool.name} must declare input properties`);
@@ -2003,6 +2003,121 @@ describe('mcp-server', () => {
     });
   });
 
+  describe('tools/call ticket_worklogs', () => {
+    const call = (args) => [{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ticket_worklogs', arguments: args } }];
+
+    it('forwards tickets, from, to and profile as structured data, never as argv', async () => {
+      let seen;
+      const runTicketWorklogsFn = async (query, opts) => {
+        seen = query;
+        opts.stream.write('  PROJ-1  Fix login\n    1 entry, 1h\n');
+        return { ok: true, results: [{ ticket: 'PROJ-1', status: 'ok' }] };
+      };
+      const { messages } = await drive(
+        call({ tickets: ['PROJ-1', '--confirm'], from: '2026-12-01', to: '2026-12-07', profile: 'main' }),
+        { configDir, runTicketWorklogsFn },
+      );
+      assert.equal(messages[0].result.isError, undefined);
+      assert.match(messages[0].result.content[0].text, /PROJ-1/);
+      assert.deepEqual(seen, { tickets: ['PROJ-1', '--confirm'], from: '2026-12-01', to: '2026-12-07', profile: 'main' });
+    });
+
+    it('rejects a call with no tickets without reading anything', async () => {
+      let called = false;
+      const runTicketWorklogsFn = async () => { called = true; return { ok: true, results: [] }; };
+      for (const args of [{}, { tickets: [] }]) {
+        const { messages } = await drive(call(args), { configDir, runTicketWorklogsFn });
+        assert.equal(messages[0].result.isError, true);
+      }
+      assert.equal(called, false);
+    });
+
+    it('rejects arguments of the wrong type', async () => {
+      const runTicketWorklogsFn = async () => ({ ok: true, results: [] });
+      for (const args of [{ tickets: 'PROJ-1' }, { tickets: [1] }, { tickets: ['PROJ-1'], from: 5 }, { tickets: ['PROJ-1'], to: {} }, { tickets: ['PROJ-1'], profile: [] }]) {
+        const { messages } = await drive(call(args), { configDir, runTicketWorklogsFn });
+        assert.equal(messages[0].result.isError, true, JSON.stringify(args));
+      }
+    });
+
+    it('maps a failed read to a tool error that keeps the text', async () => {
+      const runTicketWorklogsFn = async (query, opts) => { opts.stream.write('  PROJ-1  Not found, or not visible to you (404).\n'); return { ok: false, results: [] }; };
+      const { messages } = await drive(call({ tickets: ['PROJ-1'] }), { configDir, runTicketWorklogsFn });
+      assert.equal(messages[0].result.isError, true);
+      assert.match(messages[0].result.content[0].text, /404/);
+    });
+
+    it('the schema says read-only, Free and Jira only, and requires tickets', async () => {
+      const { messages } = await drive([{ jsonrpc: '2.0', id: 1, method: 'tools/list' }], { configDir });
+      const tool = messages[0].result.tools.find((t) => t.name === 'ticket_worklogs');
+      assert.match(tool.description, /read-only/i);
+      assert.match(tool.description, /Free/);
+      assert.match(tool.description, /Jira only/i);
+      assert.deepEqual(tool.inputSchema.required, ['tickets']);
+      assert.equal(tool.inputSchema.properties.tickets.type, 'array');
+    });
+
+    it('needs no license: the read runs on a machine with none', async () => {
+      const runTicketWorklogsFn = async () => ({ ok: true, results: [] });
+      const { messages } = await drive(call({ tickets: ['PROJ-1'] }), { configDir, runTicketWorklogsFn });
+      assert.equal(messages[0].result.isError, undefined);
+    });
+  });
+
+  describe('tools/call ticket_timesheet', () => {
+    const call = (args) => [{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ticket_timesheet', arguments: args } }];
+
+    it('forwards from, to, user and profile as structured data, never as argv', async () => {
+      let seen;
+      const runTicketTimesheetFn = async (query, opts) => {
+        seen = query;
+        opts.stream.write('  Timesheet — Bo Lee — 2026-12-01 to 2026-12-07\n');
+        return { ok: true, days: [] };
+      };
+      const { messages } = await drive(
+        call({ from: '2026-12-01', to: '2026-12-07', user: '--confirm', profile: 'main' }),
+        { configDir, runTicketTimesheetFn },
+      );
+      assert.equal(messages[0].result.isError, undefined);
+      assert.match(messages[0].result.content[0].text, /Timesheet/);
+      assert.deepEqual(seen, { from: '2026-12-01', to: '2026-12-07', user: '--confirm', profile: 'main' });
+    });
+
+    it('accepts no arguments at all: this week, yours', async () => {
+      let seen;
+      const runTicketTimesheetFn = async (query) => { seen = query; return { ok: true, days: [] }; };
+      const { messages } = await drive(call({}), { configDir, runTicketTimesheetFn });
+      assert.equal(messages[0].result.isError, undefined);
+      assert.deepEqual(seen, { from: undefined, to: undefined, user: undefined, profile: undefined });
+    });
+
+    it('rejects arguments of the wrong type without running', async () => {
+      let called = false;
+      const runTicketTimesheetFn = async () => { called = true; return { ok: true, days: [] }; };
+      for (const args of [{ from: 5 }, { to: [] }, { user: {} }, { profile: true }]) {
+        const { messages } = await drive(call(args), { configDir, runTicketTimesheetFn });
+        assert.equal(messages[0].result.isError, true, JSON.stringify(args));
+      }
+      assert.equal(called, false);
+    });
+
+    it('maps a refusal (for example the Team gate) to a tool error that keeps the text', async () => {
+      const runTicketTimesheetFn = async (query, opts) => { opts.stream.write('  --user requires Team\n'); return { ok: false }; };
+      const { messages } = await drive(call({ user: 'Bo Lee' }), { configDir, runTicketTimesheetFn });
+      assert.equal(messages[0].result.isError, true);
+      assert.match(messages[0].result.content[0].text, /Team/);
+    });
+
+    it('the schema says read-only, Jira only, and that user needs Team; nothing is required', async () => {
+      const { messages } = await drive([{ jsonrpc: '2.0', id: 1, method: 'tools/list' }], { configDir });
+      const tool = messages[0].result.tools.find((t) => t.name === 'ticket_timesheet');
+      assert.match(tool.description, /read-only/i);
+      assert.match(tool.description, /Jira only/i);
+      assert.match(tool.inputSchema.properties.user.description, /Team/);
+      assert.equal(tool.inputSchema.required, undefined);
+    });
+  });
+
   describe('tools/call ticket_duplicates', () => {
     it('happy path: returns a non-error result with the threshold forwarded, without touching real stdout', async () => {
       let seen;
@@ -2365,7 +2480,7 @@ describe('mcp-server', () => {
       assert.equal(messages.length, 2, 'both the parse-error response and the valid tools/list response must appear');
       assert.ok(messages[0].error, 'first message must be a JSON-RPC error for the malformed line');
       assert.equal(messages[1].id, 2);
-      assert.deepEqual(messages[1].result.tools.map((t) => t.name).sort(), ['collisions', 'compliance', 'doctor', 'fetch', 'history', 'issue_types', 'ledger', 'pr', 'recall_add', 'recall_delete', 'recall_search', 'recall_update', 'review', 'standup', 'stats', 'ticket_assign', 'ticket_comment', 'ticket_create', 'ticket_duplicates', 'ticket_link', 'ticket_parent', 'ticket_plan', 'ticket_search', 'ticket_transition', 'ticket_update', 'ticket_worklog', 'triage']);
+      assert.deepEqual(messages[1].result.tools.map((t) => t.name).sort(), ['collisions', 'compliance', 'doctor', 'fetch', 'history', 'issue_types', 'ledger', 'pr', 'recall_add', 'recall_delete', 'recall_search', 'recall_update', 'review', 'standup', 'stats', 'ticket_assign', 'ticket_comment', 'ticket_create', 'ticket_duplicates', 'ticket_link', 'ticket_parent', 'ticket_plan', 'ticket_search', 'ticket_timesheet', 'ticket_transition', 'ticket_update', 'ticket_worklog', 'ticket_worklogs', 'triage']);
     });
 
     it('a syntactically-valid-but-non-object JSON line (e.g. bare "null") does not crash the server or drop later messages', async () => {

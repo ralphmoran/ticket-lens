@@ -172,6 +172,14 @@ export function parseCommand(args) {
     return { command: 'worklog', args: args.slice(1) };
   }
 
+  if (first === 'worklogs') {
+    return { command: 'worklogs', args: args.slice(1) };
+  }
+
+  if (first === 'timesheet') {
+    return { command: 'timesheet', args: args.slice(1) };
+  }
+
   if (first === 'parent') {
     return { command: 'parent', args: args.slice(1) };
   }

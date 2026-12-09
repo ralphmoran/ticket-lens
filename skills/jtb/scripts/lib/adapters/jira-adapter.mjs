@@ -1,5 +1,5 @@
 import { fetchTicket, fetchCurrentUser, searchTickets, fetchStatuses, fetchProjects, fetchIssueTypes, fetchProjectPriorities, postComment, getTransitions, postTransition, assignIssue, fetchAssignableUsers, escapeJql, getIssueLinkTypes, postIssueLink, updateIssue, createIssue, DEFAULT_SEARCH_FIELDS } from '../jira-client.mjs';
-import { postWorklog } from '../jira-worklog-client.mjs';
+import { postWorklog, getWorklogs } from '../jira-worklog-client.mjs';
 import { fetchEpicFieldIds, fetchParentInfo, setIssueParent } from '../jira-parent-client.mjs';
 import { fetchPlanFieldIds, fetchPlanInfo, fetchSprint, listOpenSprints, setIssuePlan } from '../jira-plan-client.mjs';
 import { uploadAttachment, resolveMediaId } from '../jira-attachment-client.mjs';
@@ -94,6 +94,8 @@ export function createJiraAdapter(conn, { fetcher = globalThis.fetch } = {}) {
      * before any write. Always logs as the authenticated user.
      */
     logWork: (key, entry, opts = {}) => postWorklog(key, entry, { ...base, ...opts }),
+    /** Jira-only read of an issue's worklogs; the GitHub and Linear adapters lack it too, and callers refuse them. */
+    listWorklogs: (key, query = {}, opts = {}) => getWorklogs(key, query, { ...base, ...opts }),
     getTransitions: (key, opts = {}) => getTransitions(key, { ...base, ...opts }),
     /**
      * Always re-fetches transitions fresh and resolves `target` against

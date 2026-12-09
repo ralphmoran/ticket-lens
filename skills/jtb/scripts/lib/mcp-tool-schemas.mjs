@@ -279,6 +279,33 @@ export const TOOLS = [
     },
   },
   {
+    name: 'ticket_worklogs',
+    description: 'Read the time logged on up to 20 Jira tickets, read-only — never changes anything. Jira only — GitHub and Linear have no worklog API and are refused. Per ticket it returns Jira\'s own spent, estimate and remaining, then every entry (day, who, how long, note) oldest first, then the total, split by person when more than one worked on it. Totals add up the entries Jira shows this user; an entry restricted to a group they are not in is not sent, and when Jira reports more time than the entries add up to, the result says so. Optional `from` and `to` (YYYY-MM-DD, local days) keep only entries started in that range. Shows the latest 100 entries per ticket. A failed ticket is reported by itself and the others are still read; a rate limit or 401 stops the rest. Free tier.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tickets: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'string' }, description: 'Ticket keys, e.g. ["PROJ-123"]. At most 20 per call.' },
+        from: { type: 'string', description: 'First day to include, YYYY-MM-DD (your local day). Optional.' },
+        to: { type: 'string', description: 'Last day to include, YYYY-MM-DD (your local day). Optional.' },
+        profile: { type: 'string', description: 'Connection profile (Jira site) to read from. Defaults to the one the ticket key belongs to.' },
+      },
+      required: ['tickets'],
+    },
+  },
+  {
+    name: 'ticket_timesheet',
+    description: 'One person\'s logged time over a range of days, by day and ticket, with totals — read-only, never changes anything. Jira only — GitHub and Linear have no worklog API. With no arguments it is your own time from the Monday of this week through today (Free tier). Optional `from` and `to` (YYYY-MM-DD, your local days, at most 31 days). Optional `user` reads someone else\'s time and needs a TicketLens Team license; it takes the person\'s full display name or account id, and Jira does not report an unknown name as an error, so an empty result for a name may be a misspelling. One search finds the tickets that person logged on (at most 50, and it says when more match), then each ticket\'s worklogs are read. Only entries Jira shows this user are counted. A failed ticket is named and not counted; a rate limit or 401 stops the rest.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        from: { type: 'string', description: 'First day, YYYY-MM-DD (your local day). Defaults to the Monday of this week.' },
+        to: { type: 'string', description: 'Last day, YYYY-MM-DD (your local day). Defaults to today.' },
+        user: { type: 'string', description: 'Someone else\'s full display name or account id. Needs a Team license. Omit for your own time.' },
+        profile: { type: 'string', description: 'Connection profile (Jira site) to read from. Defaults to the default profile.' },
+      },
+    },
+  },
+  {
     name: 'ticket_duplicates',
     description: 'Find likely duplicate tickets in the same project (Jira/GitHub/Linear). Read-only — never links or changes anything. On Jira, any ticket already linked as a "Duplicate" is always included first (a confirmed relationship, not a guess); everything else comes from a local, approximate title/description overlap score, since no tracker scores similarity server-side. That scorer can miss real duplicates as easily as it over-matches, so an empty result means none were found, not a guarantee that none exist. Requires a TicketLens Pro license.',
     inputSchema: {

@@ -7,6 +7,7 @@
 import { adfToText, textToAdf, appendNodesToAdf } from './adf-converter.mjs';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { cleanTicketFields } from './ticket-clean.mjs';
+import { parseTimeTracking } from './time-tracking.mjs';
 
 function toText(value) {
   if (value == null) return null;
@@ -56,6 +57,12 @@ export function parseStatusChangedAt(changelog, currentStatus) {
   return null;
 }
 
+/** `{ timeTracking }` when Jira sent time data, else nothing: tickets without it keep their exact keys. */
+function timeTrackingEntry(fields) {
+  const timeTracking = parseTimeTracking(fields);
+  return timeTracking ? { timeTracking } : {};
+}
+
 export function normalizeTicket(raw) {
   const f = raw.fields;
   const currentStatus = f.status?.name ?? null;
@@ -79,6 +86,7 @@ export function normalizeTicket(raw) {
     updated: f.updated ?? null,
     statusChangedAt,
     sprint: parseSprint(f.customfield_10020),
+    ...timeTrackingEntry(f),
     labels: f.labels ?? [],
     components: (f.components ?? []).map(c => c.name),
     comments: (f.comment?.comments ?? []).map(c => ({

@@ -188,3 +188,61 @@ describe('README — Epic Name is documented', () => {
     assert.ok((README.match(/--epic-name=/g) ?? []).length >= 4, 'expected --epic-name in the write-back and All Examples blocks');
   });
 });
+
+describe('README — reading worklogs and timesheets is documented (backlog #75)', () => {
+  it('the write-back section shows worklogs and timesheet examples and points at both --help', () => {
+    const body = section(WRITE_BACK_HEADING);
+    assert.match(body, /ticketlens worklogs \S+ \S+ +#[^\n]*[Rr]ead/);
+    assert.match(body, /ticketlens worklogs [^\n]*--from=/);
+    assert.match(body, /ticketlens timesheet +#[^\n]*/);
+    assert.match(body, /ticketlens timesheet [^\n]*--user=/);
+    assert.match(body, /ticketlens worklogs --help/);
+    assert.match(body, /ticketlens timesheet --help/);
+  });
+
+  it('says they are read-only and Free, that --user is Team, and Jira only', () => {
+    const body = section(WRITE_BACK_HEADING);
+    const worklogs = body.slice(body.indexOf('`ticketlens worklogs KEY'));
+    assert.notEqual(body.indexOf('`ticketlens worklogs KEY'), -1, 'expected the worklogs paragraph');
+    assert.match(worklogs, /read-only/i);
+    assert.match(worklogs, /Free/);
+    assert.match(worklogs, /Jira only/);
+    assert.match(worklogs, /--user[^\n]*Team/);
+  });
+
+  it('warns that restricted entries are not counted and that an unknown --user name is not an error', () => {
+    const body = section(WRITE_BACK_HEADING);
+    assert.match(body, /restricted/i);
+    assert.match(body, /unknown name/i);
+  });
+
+  it('says a fetched brief shows a Time item', () => {
+    assert.match(section(WRITE_BACK_HEADING), /\*\*Time:\*\*|Time item/);
+  });
+
+  it('names both MCP tools in the write-back summary and in the MCP paragraph, as Free', () => {
+    assert.match(section(WRITE_BACK_HEADING), /`ticket_worklogs`/);
+    assert.match(section(WRITE_BACK_HEADING), /`ticket_timesheet`/);
+    assert.match(README, /`ticket_worklog`, `ticket_worklogs`, `ticket_timesheet`, `ticket_parent`, and `ticket_plan` as native tools/);
+    assert.match(README, /`ticket_worklogs` and `ticket_timesheet` are Free/);
+  });
+
+  it('every command block lists worklogs and timesheet examples', () => {
+    assert.ok((README.match(/ticketlens worklogs /g) ?? []).length >= 6, 'expected worklogs in all example blocks');
+    assert.ok((README.match(/ticketlens timesheet/g) ?? []).length >= 6, 'expected timesheet in all example blocks');
+  });
+
+  it('the MCP tool count matches the tools the server really lists', () => {
+    const real = readFileSync(join(__dirname, '..', 'lib', 'mcp-tool-schemas.mjs'), 'utf8').match(/^ {4}name: '/gm).length;
+    assert.match(README, new RegExp(`Exposes ${real} tools`));
+  });
+
+  it('Recently shipped lists Worklogs read and Timesheet', () => {
+    const start = README.indexOf('Recently shipped:');
+    assert.notEqual(start, -1);
+    const end = README.indexOf('\n---', start);
+    const block = README.slice(start, end === -1 ? undefined : end);
+    assert.match(block, /\*\*Worklogs\*\*/);
+    assert.match(block, /\*\*Timesheet\*\*/);
+  });
+});

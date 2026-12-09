@@ -3,6 +3,7 @@ import { formatTable } from './table-formatter.mjs';
 import { formatSize } from './attachment-downloader.mjs';
 import { timeAgo, truncate, escapeLeadingHeading } from './config.mjs';
 import { labelsText, relationText, singleLine, blockText, dateOnly } from './ticket-brief-fields.mjs';
+import { timeTrackingText } from './time-tracking.mjs';
 
 function divWidth() {
   return 30;
@@ -155,6 +156,8 @@ export function styleBrief(ticket, codeRefs = null, opts = {}) {
     `${s.dim('Assignee:')} ${singleLine(ticket.assignee ?? 'Unassigned')}`,
   ];
   if (ticket.sprint)  meta.push(`${s.dim('Sprint:')} ${singleLine(ticket.sprint)}`);
+  const time = timeTrackingText(ticket.timeTracking);
+  if (time) meta.push(`${s.dim('Time:')} ${time}`);
   if (ticket.created) meta.push(`${s.dim('Created:')} ${dateOnly(ticket.created)}`);
   if (ticket.updated) meta.push(`${s.dim('Updated:')} ${dateOnly(ticket.updated)}`);
   const labels = labelsText(ticket);

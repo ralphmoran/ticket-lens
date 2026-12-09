@@ -322,6 +322,19 @@ describe('parseCommand', () => {
     assert.equal(stillFetch.command, 'fetch');
   });
 
+  it('routes "worklogs" to its own read command, apart from the "worklog" write command (#75)', () => {
+    const read = parseCommand(['worklogs', 'PROJ-1', '--from=2026-12-01']);
+    assert.equal(read.command, 'worklogs');
+    assert.deepEqual(read.args, ['PROJ-1', '--from=2026-12-01']);
+    assert.equal(parseCommand(['worklog', 'PROJ-1=1h']).command, 'worklog');
+  });
+
+  it('routes "timesheet" to the timesheet command (#75)', () => {
+    const result = parseCommand(['timesheet', '--from=2026-12-01', '--user=Bo Lee']);
+    assert.equal(result.command, 'timesheet');
+    assert.deepEqual(result.args, ['--from=2026-12-01', '--user=Bo Lee']);
+  });
+
   it('routes "duplicates" to duplicates command', () => {
     const result = parseCommand(['duplicates', 'PROJ-1', '--threshold=0.5']);
     assert.equal(result.command, 'duplicates');

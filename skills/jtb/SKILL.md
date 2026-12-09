@@ -1,4 +1,4 @@
-<!-- jtb-skill-version: 0.53.0 -->
+<!-- jtb-skill-version: 0.54.0 -->
 ---
 name: jtb
 description: Fetch a Jira ticket's full context (description, comments, linked issues, code references) and assemble a structured TicketBrief for implementation planning. Use when user types /jtb, mentions a Jira ticket key, or wants to plan work from a Jira ticket.
@@ -462,6 +462,10 @@ ticketlens parent PROD-1 PROD-2 PROD-3                         # preview — wri
 ticketlens parent PROD-1 PROD-2 PROD-3 --confirm               # put several tickets under one epic
 ticketlens plan PROD-1 PROD-2 --sprint=42                      # preview — writes nothing
 ticketlens plan PROD-1 PROD-2 --sprint="Sprint 12" --team=36885b3c-1bf0-4f85-a357-c5b858c31de4 --confirm  # set sprint and team (Jira Cloud only)
+ticketlens worklogs PROD-1234 PROD-5678                        # read the time logged — read-only, Free (Jira only)
+ticketlens worklogs PROD-1234 --from=2026-12-01 --to=2026-12-07  # only entries started in that range — read-only
+ticketlens timesheet                                           # your time this week by day and ticket — read-only, Free
+ticketlens timesheet --user="Bo Lee" --from=2026-12-01         # someone else's time — read-only, Team
 ```
 
 `transition` called with just a ticket key never mutates anything — it lists the tracker's current valid options (Jira: real workflow transitions for that issue; GitHub: open/closed; Linear: team-scoped workflow states). Only add `--target` **and** `--confirm` once the target has actually been confirmed with the user — `--confirm` is a deliberate two-step gate, not a formality to route around. Never guess a `--target` value; always list first, then use one of the names shown.
@@ -532,11 +536,35 @@ ticketlens plan PROD-1 PROD-2 --sprint="Sprint 12" --team=36885b3c-1bf0-4f85-a35
 - The first ticket's connection is used for every ticket; `--profile` overrides.
 - `none` takes tickets out of their sprint or clears the team.
 
+`worklogs KEY [KEY ...] [--from=YYYY-MM-DD] [--to=YYYY-MM-DD]` reads the time logged on tickets.
+- `worklogs` is read-only, Free tier, and Jira only; GitHub and Linear are refused.
+- Per ticket it shows spent, estimate and remaining in Jira's own words.
+- Then every entry: day, author, duration, note; then the total.
+- It lists every author's entries on tickets the user can open.
+- Per call: at most 20 tickets; the latest 100 entries per ticket.
+- `--from` and `--to` are local days, YYYY-MM-DD.
+- Totals add up entries Jira shows the user; restricted entries are not counted.
+- If it says Jira reports more time, tell the user some entries are hidden.
+- A fetched brief shows a Time item: logged, estimate, remaining.
+- Over MCP call `ticket_worklogs` with `tickets`; there is no `confirm`.
+
+`timesheet [--from=YYYY-MM-DD] [--to=YYYY-MM-DD] [--user=NAME]` shows one person's logged time by day and ticket.
+- `timesheet` is read-only and Jira only; your own time is Free.
+- `--user=NAME` reads someone else's time and needs a Team license.
+- Never guess a name; ask the user for the full display name.
+- Default range: the Monday of this week through today.
+- At most 31 days per call.
+- Jira reports an unknown name as no error, only zero results.
+- An empty result for a named user may be a misspelling.
+- One search finds up to 50 tickets, then each ticket is read.
+- Only entries Jira shows the user are counted; a failed ticket is not counted.
+- Over MCP call `ticket_timesheet`; `user` is the Team-gated argument.
+
 `--attach=path1,path2` (comma-separated local file paths) is available on `comment`, `create`, and `note add`/`note patch`, up to 50 files per call (Pro, Team, Enterprise). Images render as an inline thumbnail on Jira and Linear; GitHub has no attachment upload API, so `--attach` is unsupported there.
 
 The write actions (comment/transition/assign/link/update/create/worklog) have a short local debounce (10s) against an accidental double-fire, and every write is appended to a local audit log (`~/.ticketlens/ticket-action-log.jsonl`). A write that times out is never retried automatically — surface the failure to the user rather than silently re-attempting, since a ticket write isn't naturally idempotent the way a Recall note save is. `duplicates` has neither, since nothing is written. `parent` has no debounce either: setting the same epic twice changes nothing.
 
-**Pick exactly one path per action — never both.** If this harness has TicketLens's MCP server configured (tools named `ticket_comment`/`ticket_transition`/`ticket_assign`/`ticket_duplicates`/`ticket_search`/`ticket_link`/`ticket_update`/`ticket_create`/`ticket_worklog`/`ticket_parent`/`ticket_plan` — often shown as `mcp__ticketlens__ticket_comment` etc. — visible in your tool list), **use those tools, not the bash commands above** — same license gate, same cooldown, same audit log. Only fall back to the bash form when the MCP tools are genuinely absent from your tool list; if that's because this project has never registered the server, see the `ticketlens mcp install` note above (Recall section) — same guidance applies here.
+**Pick exactly one path per action — never both.** If this harness has TicketLens's MCP server configured (tools named `ticket_comment`/`ticket_transition`/`ticket_assign`/`ticket_duplicates`/`ticket_search`/`ticket_link`/`ticket_update`/`ticket_create`/`ticket_worklog`/`ticket_worklogs`/`ticket_timesheet`/`ticket_parent`/`ticket_plan` — often shown as `mcp__ticketlens__ticket_comment` etc. — visible in your tool list), **use those tools, not the bash commands above** — same license gate, same cooldown, same audit log. Only fall back to the bash form when the MCP tools are genuinely absent from your tool list; if that's because this project has never registered the server, see the `ticketlens mcp install` note above (Recall section) — same guidance applies here.
 
 The same stale-schema caveat applies here — if a call rejects a parameter this document says exists (e.g. `attachments` on `ticket_comment`/`ticket_create`) right after an upgrade, see the MCP tool-cache staleness note above (Recall section).
 
