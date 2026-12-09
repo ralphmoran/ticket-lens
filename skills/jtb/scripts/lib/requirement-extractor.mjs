@@ -6,6 +6,8 @@
  * into one paragraph ("... 1) foo 2) bar 3) baz"), as produced by Jira ADF.
  */
 
+import { singleLine } from './ticket-brief-fields.mjs';
+
 const RE_GWT           = /^\s*(given|when|then)\s+(.+)/i;
 // `\s+(?=\S)` must take the whole whitespace run after the marker. A plain `\s+`
 // there overlaps the `.+` that follows, so a long run with no modal word was
@@ -147,5 +149,8 @@ export function extractRequirements(text) {
     }
   }
 
-  return [...new Set(results)];
+  // Ticket text is author-controlled: each item leaves as one clean line, so no
+  // reader (brief, PR body, report, AI prompt, snapshot) gets a control sequence,
+  // an invisible character or a hidden line break. Items equal once cleaned are one.
+  return [...new Set(results.map(item => singleLine(item)).filter(Boolean))];
 }

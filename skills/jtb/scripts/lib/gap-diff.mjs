@@ -10,6 +10,7 @@
 import { extractRequirements } from './requirement-extractor.mjs';
 import { analyzeDiff } from './diff-analyzer.mjs';
 import { readTextAttachments } from './handoff-assembler.mjs';
+import { singleLine } from './ticket-brief-fields.mjs';
 
 function normalizeRequirement(requirement) {
   return requirement.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -51,7 +52,8 @@ export function computeGaps(ticket) {
     if (seenRequirements.has(normalized)) return;
     if (!isUncovered(requirement, currentDescription)) return;
     seenRequirements.add(normalized);
-    gaps.push({ requirement, sourceType, sourceKey, sourceSummary });
+    // The source key, linked summary and attachment name come from the tracker: one clean line each.
+    gaps.push({ requirement, sourceType, sourceKey: singleLine(sourceKey), sourceSummary: sourceSummary && singleLine(sourceSummary) });
   };
 
   for (const linked of flattenLinked(ticket)) {

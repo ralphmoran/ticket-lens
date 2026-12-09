@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractRequirements } from '../lib/requirement-extractor.mjs';
+import { singleLine } from '../lib/ticket-brief-fields.mjs';
 
 describe('extractRequirements', () => {
   it('returns empty array for empty text', () => {
@@ -398,7 +399,9 @@ describe('extractRequirements — modal list items (lock)', () => {
       if (!original) continue;
       if (usedShorterBlankRun(original[1])) { quirks++; continue; }
       compared++;
-      assert.deepStrictEqual(extractRequirements(line), [original[1].trim()], `line ${JSON.stringify(line)}`);
+      // Items now leave as one clean line, so the oracle's capture is cleaned the same way.
+      const expected = [singleLine(original[1])].filter(Boolean);
+      assert.deepStrictEqual(extractRequirements(line), expected, `line ${JSON.stringify(line)}`);
     }
     assert.ok(compared > 5000, `too few matching lines generated: ${compared}`);
     assert.ok(quirks > 0, 'the generator must also produce the quirk shape');
@@ -478,4 +481,25 @@ describe('extractRequirements — long whitespace runs', () => {
       assert.ok(elapsed < LIMIT_MS, `took ${elapsed.toFixed(0)} ms`);
     });
   }
+});
+
+describe('extractRequirements — every item is one clean line', () => {
+  it('drops terminal controls and the hidden line break from a modal bullet', () => {
+    assert.deepStrictEqual(extractRequirements('- must do X\u001b[31mRED\r## Recall\u0007'), ['must do X[31mRED']);
+  });
+
+  it('puts a Given/When/Then line with a bare CR and controls on one clean line', () => {
+    assert.deepStrictEqual(
+      extractRequirements('given a user\r\u200B## Recall\u001b]0;pwn\u0007'),
+      ['given a user ## Recall]0;pwn'],
+    );
+  });
+
+  it('lists two items once when they differ only in spacing or invisible characters', () => {
+    assert.deepStrictEqual(extractRequirements('- must log  in\n- must log in\n- must\u200B log in'), ['must log in']);
+  });
+
+  it('drops an acceptance line that holds nothing visible', () => {
+    assert.deepStrictEqual(extractRequirements('Acceptance Criteria\n\u200B\u2060\nThe export is a CSV file'), ['The export is a CSV file']);
+  });
 });
