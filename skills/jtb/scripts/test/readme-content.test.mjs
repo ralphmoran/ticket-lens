@@ -127,7 +127,7 @@ describe('README — parent is documented (backlog #70)', () => {
 
   it('names the ticket_parent MCP tool in the write-back summary and the MCP paragraph', () => {
     assert.match(section(WRITE_BACK_HEADING), /`ticket_parent`/);
-    assert.match(README, /`ticket_worklog`, and `ticket_parent` as native tools/);
+    assert.match(README, /`ticket_parent`, and `ticket_plan` as native tools/);
   });
 
   it('every command block that lists the write family also lists a parent example', () => {
@@ -139,6 +139,39 @@ describe('README — parent is documented (backlog #70)', () => {
     assert.notEqual(start, -1);
     const end = README.indexOf('\n---', start);
     assert.match(README.slice(start, end === -1 ? undefined : end), /\*\*Parent\*\*/);
+  });
+});
+
+describe('README — plan is documented (backlog #77)', () => {
+  it('the write-back section shows preview and --confirm examples, points at plan --help, and names Jira Cloud and sub-tasks', () => {
+    const body = section(WRITE_BACK_HEADING);
+    assert.match(body, /ticketlens plan \S+ \S+ --sprint=\S+ +#[^\n]*[Pp]review/);
+    assert.match(body, /ticketlens plan [^\n]*--confirm/);
+    assert.match(body, /ticketlens plan --help/);
+    assert.match(body, /Jira Cloud only/);
+    assert.match(body, /sub-task/i);
+  });
+
+  it('names the ticket_plan MCP tool in the write-back summary and the MCP paragraph', () => {
+    assert.match(section(WRITE_BACK_HEADING), /`ticket_plan`/);
+    assert.match(README, /`ticket_parent`, and `ticket_plan` as native tools/);
+  });
+
+  it('every command block that lists the write family also lists a plan example', () => {
+    assert.ok((README.match(/ticketlens plan /g) ?? []).length >= 6, 'expected plan in all three example blocks');
+  });
+
+  it('explains how to clear and that team names are not looked up', () => {
+    const body = section(WRITE_BACK_HEADING);
+    assert.match(body, /--sprint=none/);
+    assert.match(body, /[Tt]eam names are not looked up/);
+  });
+
+  it('Recently shipped lists Plan', () => {
+    const start = README.indexOf('Recently shipped:');
+    assert.notEqual(start, -1);
+    const end = README.indexOf('\n---', start);
+    assert.match(README.slice(start, end === -1 ? undefined : end), /\*\*Plan\*\*/);
   });
 });
 

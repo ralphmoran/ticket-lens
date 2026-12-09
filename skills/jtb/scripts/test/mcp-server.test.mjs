@@ -74,7 +74,7 @@ describe('mcp-server', () => {
     it('returns exactly fetch, recall_add, recall_search, ticket_comment, ticket_transition with valid JSON Schema params', async () => {
       const { messages } = await drive([{ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }], { configDir });
       const names = messages[0].result.tools.map((t) => t.name).sort();
-      assert.deepEqual(names, ['collisions', 'compliance', 'doctor', 'fetch', 'history', 'issue_types', 'ledger', 'pr', 'recall_add', 'recall_delete', 'recall_search', 'recall_update', 'review', 'standup', 'stats', 'ticket_assign', 'ticket_comment', 'ticket_create', 'ticket_duplicates', 'ticket_link', 'ticket_parent', 'ticket_search', 'ticket_transition', 'ticket_update', 'ticket_worklog', 'triage']);
+      assert.deepEqual(names, ['collisions', 'compliance', 'doctor', 'fetch', 'history', 'issue_types', 'ledger', 'pr', 'recall_add', 'recall_delete', 'recall_search', 'recall_update', 'review', 'standup', 'stats', 'ticket_assign', 'ticket_comment', 'ticket_create', 'ticket_duplicates', 'ticket_link', 'ticket_parent', 'ticket_plan', 'ticket_search', 'ticket_transition', 'ticket_update', 'ticket_worklog', 'triage']);
       for (const tool of messages[0].result.tools) {
         assert.equal(tool.inputSchema.type, 'object');
         assert.ok(tool.inputSchema.properties, `${tool.name} must declare input properties`);
@@ -1519,6 +1519,129 @@ describe('mcp-server', () => {
     });
   });
 
+  describe('tools/list ticket_plan', () => {
+    async function planTool() {
+      const { messages } = await drive([{ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }], { configDir });
+      return messages[0].result.tools.find((t) => t.name === 'ticket_plan');
+    }
+
+    it('description states Jira Cloud only, destructive, the confirm preview, sub-tasks, closed sprints and the 50-ticket cap', async () => {
+      const { description } = await planTool();
+      assert.match(description, /Jira Cloud/);
+      assert.match(description, /destructive/i);
+      assert.match(description, /confirm: true/);
+      assert.match(description, /sub-task/i);
+      assert.match(description, /closed/i);
+      assert.match(description, /50/);
+      assert.match(description, /Pro license/);
+    });
+
+    it('declares a bounded tickets array, optional sprint and team strings, and confirm', async () => {
+      const { inputSchema } = await planTool();
+      assert.deepEqual(inputSchema.required, ['tickets']);
+      assert.equal(inputSchema.properties.tickets.type, 'array');
+      assert.equal(inputSchema.properties.tickets.minItems, 1);
+      assert.equal(inputSchema.properties.tickets.maxItems, 50);
+      assert.equal(inputSchema.properties.tickets.items.type, 'string');
+      assert.equal(inputSchema.properties.sprint.type, 'string');
+      assert.equal(inputSchema.properties.team.type, 'string');
+      assert.equal(inputSchema.properties.confirm.type, 'boolean');
+    });
+
+    it('lock — ticket_parent and ticket_update schemas are unchanged', async () => {
+      const { messages } = await drive([{ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }], { configDir });
+      const byName = Object.fromEntries(messages[0].result.tools.map((t) => [t.name, t]));
+      assert.deepEqual(Object.keys(byName.ticket_parent.inputSchema.properties), ['parent', 'children', 'confirm']);
+      assert.deepEqual(Object.keys(byName.ticket_update.inputSchema.properties), ['ticket', 'title', 'description', 'addLabels', 'removeLabels', 'priority', 'epicName']);
+    });
+  });
+
+  describe('tools/call ticket_plan', () => {
+    const call = (args) => [{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ticket_plan', arguments: args } }];
+    const TICKETS = ['PROJ-1', 'PROJ-2'];
+
+    it('happy path: hands the tickets, sprint, team and confirm to the runner, returns a non-error result', async () => {
+      let seen;
+      const runTicketPlanFn = async (tickets, spec, opts) => { seen = { tickets, spec, opts }; opts.stream.write('  Updated 2 of 2 tickets.\n'); return { ok: true, results: [] }; };
+      const { messages } = await drive(call({ tickets: TICKETS, sprint: 'Sprint 5', team: 'none', confirm: true }), { configDir, runTicketPlanFn });
+      assert.equal(messages[0].result.isError, undefined);
+      assert.match(messages[0].result.content[0].text, /Updated 2 of 2/);
+      assert.deepEqual(seen.tickets, TICKETS);
+      assert.deepEqual(seen.spec, { sprint: 'Sprint 5', team: 'none' });
+      assert.equal(seen.opts.confirm, true);
+      assert.equal(seen.opts.cliHints, false, 'MCP callers must see confirm: true wording, never --confirm');
+      assert.equal(seen.opts.configDir, configDir);
+    });
+
+    it('confirm defaults to false when absent', async () => {
+      let seen;
+      const runTicketPlanFn = async (tickets, spec, opts) => { seen = opts; return { ok: false, reason: 'confirm-required', results: [] }; };
+      await drive(call({ tickets: TICKETS, sprint: '5' }), { configDir, runTicketPlanFn });
+      assert.equal(seen.confirm, false);
+    });
+
+    for (const bad of ['true', 'yes', 1, {}, [], null]) {
+      it(`confirm=${JSON.stringify(bad)} is not confirmation — only the boolean true is`, async () => {
+        let seen;
+        const runTicketPlanFn = async (tickets, spec, opts) => { seen = opts; return { ok: false, results: [] }; };
+        await drive(call({ tickets: TICKETS, sprint: '5', confirm: bad }), { configDir, runTicketPlanFn });
+        assert.equal(seen.confirm, false);
+      });
+    }
+
+    it('accepts a whole-number sprint id and passes it through', async () => {
+      let seen;
+      const runTicketPlanFn = async (tickets, spec) => { seen = spec; return { ok: true, results: [] }; };
+      await drive(call({ tickets: TICKETS, sprint: 5 }), { configDir, runTicketPlanFn });
+      assert.deepEqual(seen, { sprint: 5, team: undefined });
+    });
+
+    for (const [label, args, pattern] of [
+      ['no arguments', {}, /tickets/i],
+      ['a missing tickets array', { sprint: '5' }, /tickets/i],
+      ['tickets as a string', { tickets: 'PROJ-1', sprint: '5' }, /tickets/i],
+      ['an empty tickets array', { tickets: [], sprint: '5' }, /tickets/i],
+      ['a non-string team', { tickets: TICKETS, team: 7 }, /sprint and team/i],
+      ['an object sprint', { tickets: TICKETS, sprint: {} }, /sprint and team/i],
+      ['a null sprint', { tickets: TICKETS, sprint: null }, /sprint and team/i],
+    ]) {
+      it(`${label} returns a tool error without ever calling the runner`, async () => {
+        let called = false;
+        const runTicketPlanFn = async () => { called = true; return { ok: true, results: [] }; };
+        const { messages } = await drive(call(args), { configDir, runTicketPlanFn });
+        assert.equal(called, false);
+        assert.equal(messages[0].result.isError, true);
+        assert.match(messages[0].result.content[0].text, pattern);
+      });
+    }
+
+    it('flag-shaped text in a ticket or sprint stays inert — there is no argv to forge', async () => {
+      let seen;
+      const runTicketPlanFn = async (tickets, spec, opts) => { seen = { tickets, spec, opts }; return { ok: false, results: [] }; };
+      await drive(call({ tickets: ['--confirm', '--profile=evil'], sprint: '--confirm' }), { configDir, runTicketPlanFn });
+      assert.equal(seen.opts.confirm, false);
+      assert.equal(seen.opts.profile, undefined);
+      assert.deepEqual(seen.tickets, ['--confirm', '--profile=evil']);
+      assert.equal(seen.spec.sprint, '--confirm');
+    });
+
+    it('a runner result of {ok:false} (preview, refusal, partial failure) maps to a tool error that keeps the full text', async () => {
+      const runTicketPlanFn = async (tickets, spec, opts) => { opts.stream.write('  PROJ-1 sprint "S5"\n  Failed to write to PROJ-2: boom\n'); return { ok: false, results: [] }; };
+      const { messages } = await drive(call({ tickets: TICKETS, sprint: '5', confirm: true }), { configDir, runTicketPlanFn });
+      assert.equal(messages[0].result.isError, true);
+      assert.match(messages[0].result.content[0].text, /PROJ-1 sprint "S5"/);
+      assert.match(messages[0].result.content[0].text, /PROJ-2: boom/);
+    });
+
+    it('a runner that throws surfaces as a JSON-RPC-level error, never a crash of the server', async () => {
+      const runTicketPlanFn = async () => { throw new Error('unexpected'); };
+      const { messages } = await drive([...call({ tickets: TICKETS, sprint: '5', confirm: true }), { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }], { configDir, runTicketPlanFn });
+      assert.equal(messages.length, 2, 'the server must survive and answer the next request');
+      assert.equal(messages[0].error?.code, -32603);
+      assert.equal(messages[1].result.tools.some((t) => t.name === 'ticket_plan'), true);
+    });
+  });
+
   describe('tools/list ticket_parent', () => {
     async function parentTool() {
       const { messages } = await drive([{ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }], { configDir });
@@ -2242,7 +2365,7 @@ describe('mcp-server', () => {
       assert.equal(messages.length, 2, 'both the parse-error response and the valid tools/list response must appear');
       assert.ok(messages[0].error, 'first message must be a JSON-RPC error for the malformed line');
       assert.equal(messages[1].id, 2);
-      assert.deepEqual(messages[1].result.tools.map((t) => t.name).sort(), ['collisions', 'compliance', 'doctor', 'fetch', 'history', 'issue_types', 'ledger', 'pr', 'recall_add', 'recall_delete', 'recall_search', 'recall_update', 'review', 'standup', 'stats', 'ticket_assign', 'ticket_comment', 'ticket_create', 'ticket_duplicates', 'ticket_link', 'ticket_parent', 'ticket_search', 'ticket_transition', 'ticket_update', 'ticket_worklog', 'triage']);
+      assert.deepEqual(messages[1].result.tools.map((t) => t.name).sort(), ['collisions', 'compliance', 'doctor', 'fetch', 'history', 'issue_types', 'ledger', 'pr', 'recall_add', 'recall_delete', 'recall_search', 'recall_update', 'review', 'standup', 'stats', 'ticket_assign', 'ticket_comment', 'ticket_create', 'ticket_duplicates', 'ticket_link', 'ticket_parent', 'ticket_plan', 'ticket_search', 'ticket_transition', 'ticket_update', 'ticket_worklog', 'triage']);
     });
 
     it('a syntactically-valid-but-non-object JSON line (e.g. bare "null") does not crash the server or drop later messages', async () => {

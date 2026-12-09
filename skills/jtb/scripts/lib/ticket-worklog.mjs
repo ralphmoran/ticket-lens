@@ -26,6 +26,7 @@ import { TICKET_KEY_PATTERN, normalizeTicketKey } from './cli.mjs';
 import { createStyler, sanitizeUntrustedText } from './ansi.mjs';
 import { parseFlag, requireLicense, resolveTicketAdapter, formatWriteFailure, classifyWriteFailure } from './ticket-command.mjs';
 import { parseDuration, parseStarted, formatDuration } from './worklog-duration.mjs';
+import { haltReason } from './ticket-batch.mjs';
 
 export const MAX_WORKLOG_ENTRIES = 20;
 /** One call may log at most a day's worth in total — the per-entry 24h cap alone allows 20 x 24h. */
@@ -239,13 +240,6 @@ async function logOne(item, ctx) {
   stream.write(`  ${s.green('✔')} ${s.brand(s.bold(item.ticket))} logged ${formatDuration(item.seconds)}${result.url ? ` (${sanitizeUntrustedText(result.url)})` : ''}\n`);
   recordBookkeeping(item, result, ctx);
   return { ticket: item.ticket, status: 'logged', id: result.id, seconds: item.seconds, url: result.url };
-}
-
-/** A rate limit or a 401 fails every remaining entry the same way — stop instead of firing doomed POSTs. */
-function haltReason(result) {
-  if (result.kind === 'rate-limited' || result.httpStatus === 429) return 'a tracker rate limit';
-  if (result.httpStatus === 401) return 'an authentication failure (401)';
-  return null;
 }
 
 /**

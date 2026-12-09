@@ -346,6 +346,17 @@ describe('parseCommand', () => {
     assert.deepEqual(result.args, ['PROJ-1', 'PROJ-2', 'PROJ-3', '--confirm']);
   });
 
+  it('routes "plan" to plan command, keeping flag values with spaces whole', () => {
+    const result = parseCommand(['plan', 'PROJ-1', 'PROJ-2', '--sprint=Sprint 5', '--team=none', '--confirm']);
+    assert.equal(result.command, 'plan');
+    assert.deepEqual(result.args, ['PROJ-1', 'PROJ-2', '--sprint=Sprint 5', '--team=none', '--confirm']);
+  });
+
+  it('lock — adding "plan" leaves "parent" routing and the ticket-key fallback alone', () => {
+    assert.equal(parseCommand(['parent', 'PROJ-1', 'PROJ-2']).command, 'parent');
+    assert.equal(parseCommand(['PROJ-999']).command, 'fetch');
+  });
+
   it('routes "link" to link command', () => {
     const result = parseCommand(['link', 'PROJ-1', 'PROJ-2', '--type=duplicate', '--confirm']);
     assert.equal(result.command, 'link');

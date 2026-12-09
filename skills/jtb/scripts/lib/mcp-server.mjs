@@ -27,6 +27,7 @@ import { runRecall } from './recall-command.mjs';
 import { runTicketComment, runTicketTransitionList, runTicketTransition, runTicketAssign, runTicketDuplicates, runTicketLinkList, runTicketLink, runTicketUpdate, runTicketCreate } from './ticket-command.mjs';
 import { runTicketWorklogEntries } from './ticket-worklog.mjs';
 import { runTicketParentChildren } from './ticket-parent.mjs';
+import { runTicketPlanKeys } from './ticket-plan.mjs';
 import { runTicketSearchQuery } from './ticket-search.mjs';
 import { run as runFetchTicket } from '../fetch-ticket.mjs';
 import { run as runTriage } from '../fetch-my-tickets.mjs';
@@ -605,6 +606,21 @@ async function callTicketParent(args, { configDir, runTicketParentFn }) {
   return ok ? { content } : { isError: true, content };
 }
 
+const isSprintOrTeam = (v) => v === undefined || typeof v === 'string' || (typeof v === 'number' && Number.isInteger(v));
+
+async function callTicketPlan(args, { configDir, runTicketPlanFn }) {
+  if (!Array.isArray(args.tickets) || args.tickets.length === 0) {
+    return { isError: true, content: [{ type: 'text', text: 'Missing required argument: tickets (a non-empty array of ticket keys)' }] };
+  }
+  if (!isSprintOrTeam(args.sprint) || !(args.team === undefined || typeof args.team === 'string')) {
+    return { isError: true, content: [{ type: 'text', text: 'Invalid arguments: sprint and team must be strings (a sprint may also be a whole number).' }] };
+  }
+  const capture = capturingStream();
+  const { ok } = await runTicketPlanFn(args.tickets, { sprint: args.sprint, team: args.team }, { configDir, stream: capture, confirm: args.confirm === true, cliHints: false });
+  const content = [{ type: 'text', text: capture.text }];
+  return ok ? { content } : { isError: true, content };
+}
+
 const isStringArray = (v) => Array.isArray(v) && v.every(x => typeof x === 'string');
 
 /**
@@ -719,6 +735,7 @@ async function handleToolsCall(params, deps) {
   if (name === 'ticket_assign') return callTicketAssign(args, deps);
   if (name === 'ticket_worklog') return callTicketWorklog(args, deps);
   if (name === 'ticket_parent') return callTicketParent(args, deps);
+  if (name === 'ticket_plan') return callTicketPlan(args, deps);
   if (name === 'ticket_search') return callTicketSearch(args, deps);
   if (name === 'ticket_duplicates') return callTicketDuplicates(args, deps);
   if (name === 'ticket_link') return callTicketLink(args, deps);
@@ -795,6 +812,7 @@ export function runMcpServer({
   runTicketAssignFn = runTicketAssign,
   runTicketWorklogFn = runTicketWorklogEntries,
   runTicketParentFn = runTicketParentChildren,
+  runTicketPlanFn = runTicketPlanKeys,
   runTicketSearchFn = runTicketSearchQuery,
   runTicketDuplicatesFn = runTicketDuplicates,
   runTicketLinkListFn = runTicketLinkList,
@@ -812,7 +830,7 @@ export function runMcpServer({
   // Assembled once and passed straight through handleMessage to handleToolsCall,
   // which is the only place the individual functions are read — so a new tool
   // needs its dependency named here and in the parameter list above, nowhere else.
-  const deps = { configDir, runFetchTicketFn, runTriageFn, runDoctorFn, runStatsFn, runIssueTypesFn, runHistoryFn, runCollisionsFn, runNoteAddFn, runNotePatchFn, runNoteDeleteFn, runRecallFn, runTicketCommentFn, runTicketTransitionListFn, runTicketTransitionFn, runTicketAssignFn, runTicketWorklogFn, runTicketParentFn, runTicketSearchFn, runTicketDuplicatesFn, runTicketLinkListFn, runTicketLinkFn, runTicketUpdateFn, runTicketCreateFn };
+  const deps = { configDir, runFetchTicketFn, runTriageFn, runDoctorFn, runStatsFn, runIssueTypesFn, runHistoryFn, runCollisionsFn, runNoteAddFn, runNotePatchFn, runNoteDeleteFn, runRecallFn, runTicketCommentFn, runTicketTransitionListFn, runTicketTransitionFn, runTicketAssignFn, runTicketWorklogFn, runTicketParentFn, runTicketPlanFn, runTicketSearchFn, runTicketDuplicatesFn, runTicketLinkListFn, runTicketLinkFn, runTicketUpdateFn, runTicketCreateFn };
 
   const rl = readline.createInterface({ input: stdin, terminal: false });
   let queue = Promise.resolve();

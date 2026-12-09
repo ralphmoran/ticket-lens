@@ -17,7 +17,7 @@ const EPIC_LINK_NAME = 'Epic Link';
 const EPIC_NAME_SCHEMA = 'com.pyxis.greenhopper.jira:gh-epic-label';
 const EPIC_NAME_NAME = 'Epic Name';
 
-function resolveRequest(opts) {
+export function resolveRequest(opts) {
   const { env = process.env, fetcher = globalThis.fetch, lookup = defaultLookupFor(fetcher), apiVersion = 2, timeoutMs = 10_000, allowPrivateIp = false } = opts;
   validateBaseUrl(env.JIRA_BASE_URL, allowPrivateIp);
   return {
@@ -29,7 +29,7 @@ function resolveRequest(opts) {
   };
 }
 
-async function send(url, { method, body }, { headers, guard, timeoutMs }, failureLabel) {
+export async function send(url, { method, body }, { headers, guard, timeoutMs }, failureLabel) {
   const fetchOpts = { method, headers };
   if (body !== undefined) fetchOpts.body = JSON.stringify(body);
   if (timeoutMs) fetchOpts.signal = AbortSignal.timeout(timeoutMs);
@@ -47,10 +47,10 @@ async function send(url, { method, body }, { headers, guard, timeoutMs }, failur
 
 // A field id comes from the tracker and ends up as a key in a write body: only a real custom field id passes.
 const CUSTOM_FIELD_ID = /^customfield_\d+$/;
-const isCustomField = (f) => typeof f?.id === 'string' && CUSTOM_FIELD_ID.test(f.id);
+export const isCustomField = (f) => typeof f?.id === 'string' && CUSTOM_FIELD_ID.test(f.id);
 
 /** Finds a custom field by schema type first (survives a rename), then by exact display name. */
-function findFieldId(fields, schema, name) {
+export function findFieldId(fields, schema, name) {
   return (fields.find(f => isCustomField(f) && f.schema?.custom === schema) ?? fields.find(f => isCustomField(f) && f.name === name))?.id ?? null;
 }
 

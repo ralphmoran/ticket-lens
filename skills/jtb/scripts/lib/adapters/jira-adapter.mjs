@@ -1,6 +1,7 @@
 import { fetchTicket, fetchCurrentUser, searchTickets, fetchStatuses, fetchProjects, fetchIssueTypes, fetchProjectPriorities, postComment, getTransitions, postTransition, assignIssue, fetchAssignableUsers, escapeJql, getIssueLinkTypes, postIssueLink, updateIssue, createIssue, DEFAULT_SEARCH_FIELDS } from '../jira-client.mjs';
 import { postWorklog } from '../jira-worklog-client.mjs';
 import { fetchEpicFieldIds, fetchParentInfo, setIssueParent } from '../jira-parent-client.mjs';
+import { fetchPlanFieldIds, fetchPlanInfo, fetchSprint, listOpenSprints, setIssuePlan } from '../jira-plan-client.mjs';
 import { uploadAttachment, resolveMediaId } from '../jira-attachment-client.mjs';
 import { readAttachments } from '../attachment-uploader.mjs';
 import { buildMediaNode } from '../adf-converter.mjs';
@@ -58,6 +59,12 @@ export function createJiraAdapter(conn, { fetcher = globalThis.fetch } = {}) {
   const epicFields = (opts) => {
     epicFieldsLookup ??= fetchEpicFieldIds({ ...base, ...opts }).catch((err) => { epicFieldsLookup = undefined; throw err; });
     return epicFieldsLookup;
+  };
+  // The instance's Sprint and Team field ids, looked up at most once per adapter; a failed lookup is retried.
+  let planFieldsLookup;
+  const planFields = (opts) => {
+    planFieldsLookup ??= fetchPlanFieldIds({ ...base, ...opts }).catch((err) => { planFieldsLookup = undefined; throw err; });
+    return planFieldsLookup;
   };
   // Server/DC only: Cloud sets the parent through its own `parent` field.
   const epicLinkFieldId = async (opts) => (apiVersion === 3 ? null : (await epicFields(opts)).epicLinkFieldId);
@@ -267,6 +274,42 @@ export function createJiraAdapter(conn, { fetcher = globalThis.fetch } = {}) {
       const id = await epicLinkFieldId(opts);
       if (apiVersion !== 3 && !id) return { executed: false, reason: 'no-epic-link-field' };
       await setIssueParent(childKey, parentKey, { ...base, ...opts, epicLinkFieldId: id });
+      return { executed: true };
+    },
+
+    /**
+     * Sprint and Team writes are Jira Cloud only: Server/DC keeps the Team in
+     * Advanced Roadmaps with a different value shape that has not been verified.
+     * Reports which of the two fields this site has.
+     */
+    async checkPlanSupport(opts = {}) {
+      if (apiVersion !== 3) return { supported: false, reason: 'sprint and team changes are supported on Jira Cloud only' };
+      const { sprintFieldId, teamFieldId } = await planFields(opts);
+      if (!sprintFieldId && !teamFieldId) return { supported: false, reason: 'this Jira has no Sprint or Team field' };
+      return { supported: true, hasSprint: Boolean(sprintFieldId), hasTeam: Boolean(teamFieldId) };
+    },
+
+    /** Type, sub-task flag, project, sprints and team of one issue — read-only. */
+    async getPlanInfo(key, opts = {}) {
+      return fetchPlanInfo(key, { ...base, ...opts, ...(await planFields(opts)) });
+    },
+
+    /** One sprint by id — read-only. */
+    async getSprint(id, opts = {}) {
+      return fetchSprint(id, { ...base, ...opts });
+    },
+
+    /** Active and future sprints on every board of the given projects — read-only. */
+    async listOpenSprints(projectKeys, opts = {}) {
+      return listOpenSprints(projectKeys, { ...base, ...opts });
+    },
+
+    /**
+     * Sets and/or clears (null) the sprint and team of one issue in one PUT.
+     * An omitted key is left alone. Idempotent: the same change twice stores the same state.
+     */
+    async setPlan(key, change, opts = {}) {
+      await setIssuePlan(key, change, { ...base, ...opts, ...(await planFields(opts)) });
       return { executed: true };
     },
 

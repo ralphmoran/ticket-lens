@@ -1,4 +1,4 @@
-<!-- jtb-skill-version: 0.52.0 -->
+<!-- jtb-skill-version: 0.53.0 -->
 ---
 name: jtb
 description: Fetch a Jira ticket's full context (description, comments, linked issues, code references) and assemble a structured TicketBrief for implementation planning. Use when user types /jtb, mentions a Jira ticket key, or wants to plan work from a Jira ticket.
@@ -460,6 +460,8 @@ ticketlens worklog PROD-1234=1h30m                             # preview what wo
 ticketlens worklog PROD-1234=1h30m PROD-5678=45m --comment="Sprint work" --confirm  # log time on several tickets (Jira only)
 ticketlens parent PROD-1 PROD-2 PROD-3                         # preview — writes nothing
 ticketlens parent PROD-1 PROD-2 PROD-3 --confirm               # put several tickets under one epic
+ticketlens plan PROD-1 PROD-2 --sprint=42                      # preview — writes nothing
+ticketlens plan PROD-1 PROD-2 --sprint="Sprint 12" --team=36885b3c-1bf0-4f85-a357-c5b858c31de4 --confirm  # set sprint and team (Jira Cloud only)
 ```
 
 `transition` called with just a ticket key never mutates anything — it lists the tracker's current valid options (Jira: real workflow transitions for that issue; GitHub: open/closed; Linear: team-scoped workflow states). Only add `--target` **and** `--confirm` once the target has actually been confirmed with the user — `--confirm` is a deliberate two-step gate, not a formality to route around. Never guess a `--target` value; always list first, then use one of the names shown.
@@ -512,15 +514,33 @@ ticketlens parent PROD-1 PROD-2 PROD-3 --confirm               # put several tic
 - Jira's own refusal text is shown per ticket; read it before retrying.
 - A Jira epic with no Epic Name labels its children "unlabelled-KEY"; `parent` warns.
 
+`plan KEY [KEY ...] [--sprint=ID|NAME|none] [--team=UUID|URL|none]` puts many tickets into a sprint, a team, or both.
+- `plan` works on Jira Cloud only; Server/DC, GitHub and Linear are refused.
+- Give `--sprint`, `--team`, or both; the sprint is an id, exact name, or `none`.
+- The team is a UUID or profile URL, or `none`; names are not looked up.
+- Ask the user for the team id; never guess one.
+- Per call: at most 50 tickets, no repeats, no sub-tasks.
+- Every ticket is read first; a sub-task, missing ticket or closed sprint blocks the call.
+- The preview lists every sprint a write replaces; closed ones are marked.
+- Without `--confirm` it only previews; writes nothing.
+- Add `--confirm` only after the user has reviewed the previewed list.
+- The new sprint replaces the ticket's current one. Say so before confirming.
+- An active sprint warning means committed scope changes; repeat it to the user.
+- A ticket already in place is skipped; a repeat is harmless.
+- Writes go one ticket at a time; a rate limit or 401 stops the batch.
+- Every write is read back; a mismatch is reported, not claimed as success.
+- The first ticket's connection is used for every ticket; `--profile` overrides.
+- `none` takes tickets out of their sprint or clears the team.
+
 `--attach=path1,path2` (comma-separated local file paths) is available on `comment`, `create`, and `note add`/`note patch`, up to 50 files per call (Pro, Team, Enterprise). Images render as an inline thumbnail on Jira and Linear; GitHub has no attachment upload API, so `--attach` is unsupported there.
 
 The write actions (comment/transition/assign/link/update/create/worklog) have a short local debounce (10s) against an accidental double-fire, and every write is appended to a local audit log (`~/.ticketlens/ticket-action-log.jsonl`). A write that times out is never retried automatically — surface the failure to the user rather than silently re-attempting, since a ticket write isn't naturally idempotent the way a Recall note save is. `duplicates` has neither, since nothing is written. `parent` has no debounce either: setting the same epic twice changes nothing.
 
-**Pick exactly one path per action — never both.** If this harness has TicketLens's MCP server configured (tools named `ticket_comment`/`ticket_transition`/`ticket_assign`/`ticket_duplicates`/`ticket_search`/`ticket_link`/`ticket_update`/`ticket_create`/`ticket_worklog`/`ticket_parent` — often shown as `mcp__ticketlens__ticket_comment` etc. — visible in your tool list), **use those tools, not the bash commands above** — same license gate, same cooldown, same audit log. Only fall back to the bash form when the MCP tools are genuinely absent from your tool list; if that's because this project has never registered the server, see the `ticketlens mcp install` note above (Recall section) — same guidance applies here.
+**Pick exactly one path per action — never both.** If this harness has TicketLens's MCP server configured (tools named `ticket_comment`/`ticket_transition`/`ticket_assign`/`ticket_duplicates`/`ticket_search`/`ticket_link`/`ticket_update`/`ticket_create`/`ticket_worklog`/`ticket_parent`/`ticket_plan` — often shown as `mcp__ticketlens__ticket_comment` etc. — visible in your tool list), **use those tools, not the bash commands above** — same license gate, same cooldown, same audit log. Only fall back to the bash form when the MCP tools are genuinely absent from your tool list; if that's because this project has never registered the server, see the `ticketlens mcp install` note above (Recall section) — same guidance applies here.
 
 The same stale-schema caveat applies here — if a call rejects a parameter this document says exists (e.g. `attachments` on `ticket_comment`/`ticket_create`) right after an upgrade, see the MCP tool-cache staleness note above (Recall section).
 
-Requires a Pro license — on Free, all nine no-op with an upgrade hint on stderr.
+Requires a Pro license — on Free, all ten no-op with an upgrade hint on stderr.
 
 ---
 

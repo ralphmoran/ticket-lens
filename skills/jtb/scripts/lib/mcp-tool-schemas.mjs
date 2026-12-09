@@ -324,6 +324,26 @@ export const TOOLS = [
     },
   },
   {
+    name: 'ticket_plan',
+    description: 'Put many Jira tickets into a sprint, a team, or both at once. Jira Cloud only — Server/DC, GitHub and Linear are refused. Destructive — writes directly to the live tracker. At most 50 tickets per call. `sprint` is a sprint id, the exact name of an active or future sprint, or "none" to take the tickets out of their sprint; a closed sprint is refused and two sprints with one name are never guessed between. `team` is a team id (UUID) or a team profile URL, or "none" to clear it; team names are not looked up. Every ticket is read first: a sub-task, a missing ticket, or a bad key blocks the whole call before anything is written. A ticket already in place is skipped, not rewritten. Called without `confirm: true` it writes nothing and returns a preview of every ticket with its current sprint and team; call again with `confirm: true` to write. Writes go one ticket at a time; a failure is reported per ticket and the rest continue, a rate limit or 401 stops the batch, and each write is read back from the tracker. Uses the first ticket\'s connection for every ticket. Requires a TicketLens Pro license.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tickets: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 50,
+          description: 'Ticket keys to plan, at most 50. Repeated keys and sub-tasks are refused.',
+          items: { type: 'string', description: 'Ticket key, e.g. PROJ-123.' },
+        },
+        sprint: { type: 'string', description: 'Sprint id (e.g. "42"), exact sprint name, or "none" to remove from the sprint. Omit to leave the sprint alone.' },
+        team: { type: 'string', description: 'Team id (UUID) or team profile URL, or "none" to clear the team. Omit to leave the team alone.' },
+        confirm: { type: 'boolean', description: 'Must be true to actually write. Omit it to get a preview with nothing written.' },
+      },
+      required: ['tickets'],
+    },
+  },
+  {
     name: 'ticket_search',
     description: 'Search Jira tickets, read-only — never changes anything. Jira only. Pass `jql` to run your own JQL exactly as written, including OR/AND groups and ORDER BY, e.g. project = PROJ AND (text ~ "login" OR text ~ "timeout") ORDER BY created DESC. Or pass `terms` (every term must match) and optionally `projects` to build a text query for you; `jql` and `terms` cannot be combined. Returns at most 25 tickets (key, status, assignee, summary) and says when more match. A query Jira rejects returns Jira\'s own error text. Searches one Jira site per call: use `profile` to pick it. Free tier.',
     inputSchema: {

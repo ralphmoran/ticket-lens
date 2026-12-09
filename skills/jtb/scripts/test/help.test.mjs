@@ -7,7 +7,7 @@ import {
   printProfilesHelp, printScheduleHelp,
   printInitHelp, printSwitchHelp, printConfigHelp,
   printNoteHelp, printRecallHelp, printMcpHelp,
-  printCommentHelp, printTransitionHelp, printAssignHelp, printWorklogHelp, printParentHelp, printSearchHelp, printDuplicatesHelp, printLinkHelp, printUpdateHelp, printCreateHelp,
+  printCommentHelp, printTransitionHelp, printAssignHelp, printWorklogHelp, printParentHelp, printPlanHelp, printSearchHelp, printDuplicatesHelp, printLinkHelp, printUpdateHelp, printCreateHelp,
   printCloudKeysHelp, printIssueTypesHelp, printPrHelp,
 } from '../lib/help.mjs';
 
@@ -664,6 +664,73 @@ describe('printMcpHelp — ticket_parent', () => {
     const out = captureHelp(printMcpHelp);
     assert.match(out, /\bticket_parent\b/);
     assert.match(out, /ticket_parent.*confirm: true/s);
+  });
+});
+
+describe('printPlanHelp', () => {
+  it('documents the ticket keys, --sprint, --team, the mandatory --confirm, --profile and the Pro tier', () => {
+    const out = captureHelp(printPlanHelp);
+    assert.match(out, /KEY/);
+    assert.match(out, /--sprint/);
+    assert.match(out, /--team/);
+    assert.match(out, /--confirm/);
+    assert.match(out, /--profile/);
+    assert.match(out, /\[Pro\]/);
+  });
+
+  it('states Jira Cloud only and that other trackers are refused', () => {
+    const out = captureHelp(printPlanHelp);
+    assert.match(out, /Jira Cloud/);
+    assert.match(out, /Server\/DC.*(refused|not supported)/is);
+  });
+
+  it('states the 50-ticket cap, the sub-task refusal, and that everything is checked before any write', () => {
+    const out = captureHelp(printPlanHelp);
+    assert.match(out, /50/);
+    assert.match(out, /sub-task/i);
+    assert.match(out, /before any/i);
+  });
+
+  it('explains the sprint forms (id, name, none), closed sprints and the active-sprint warning', () => {
+    const out = captureHelp(printPlanHelp);
+    assert.match(out, /id/);
+    assert.match(out, /name/i);
+    assert.match(out, /none/);
+    assert.match(out, /closed/i);
+    assert.match(out, /active/i);
+  });
+
+  it('explains the team forms (UUID, profile URL, none) and that names are not looked up', () => {
+    const out = captureHelp(printPlanHelp);
+    assert.match(out, /UUID/);
+    assert.match(out, /URL/);
+    assert.match(out, /names are not looked up/i);
+  });
+
+  it('shows a preview example and a --confirm example', () => {
+    const out = captureHelp(printPlanHelp);
+    assert.match(out, /ticketlens plan PROJ-1 PROJ-2 --sprint=/);
+    assert.match(out, /ticketlens plan [^\n]*--confirm/);
+  });
+});
+
+describe('printHelp — plan', () => {
+  it('USAGE section documents ticketlens plan with its Pro tier and Jira Cloud scope', () => {
+    const out = captureHelp(printHelp);
+    const usageIdx = out.indexOf('USAGE');
+    const line = out.split('\n').find(l => l.includes('ticketlens') && /\bplan\b/.test(l));
+    assert.ok(line && out.indexOf(line) > usageIdx, '"ticketlens plan" must appear in USAGE');
+    assert.match(line, /\[Pro\]/);
+    assert.match(line, /Jira/);
+  });
+});
+
+describe('printMcpHelp — ticket_plan', () => {
+  it('lists ticket_plan among the tools and notes it is confirm-gated and Jira Cloud only', () => {
+    const out = captureHelp(printMcpHelp);
+    assert.match(out, /\bticket_plan\b/);
+    assert.match(out, /ticket_plan.*confirm: true/s);
+    assert.match(out, /ticket_plan[^;]*Jira Cloud/s);
   });
 });
 

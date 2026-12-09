@@ -24,6 +24,7 @@ import { createStyler, sanitizeUntrustedText } from './ansi.mjs';
 import { parseFlag, requireLicense, resolveTicketAdapter, formatWriteFailure, classifyWriteFailure } from './ticket-command.mjs';
 import { TICKET_KEY_PATTERN } from './cli.mjs';
 import { parseTicket, flagErrors } from './ticket-worklog.mjs';
+import { mapLimit, runSerial, plural } from './ticket-batch.mjs';
 
 export const MAX_PARENT_CHILDREN = 50;
 const READ_CONCURRENCY = 5;
@@ -34,7 +35,6 @@ const VALUE_FLAGS = ['profile'];
 const refused = (reason) => ({ ok: false, reason, results: [] });
 /** Tracker text is untrusted: strip terminal control characters, keep it to one short line. */
 const safe = (text, max = MAX_ERROR_CHARS) => sanitizeUntrustedText(String(text ?? '').replace(/\s+/g, ' ')).slice(0, max);
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function parseEpic(raw) {
   if (typeof raw !== 'string') return { error: `Epic ${JSON.stringify(raw) ?? '(missing)'} is not a valid ticket key.` };
@@ -69,20 +69,6 @@ function parseInput(epicRaw, childrenRaw, stream) {
     return null;
   }
   return { epic: epic.value, children };
-}
-
-/** Runs `fn` over `items` with a small concurrency cap; results keep the input order. */
-async function mapLimit(items, limit, fn) {
-  const results = new Array(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const index = next++;
-      results[index] = await fn(items[index]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
 }
 
 async function readInfo(adapter, key, opts) {
@@ -185,28 +171,7 @@ async function setOne(child, epic, ctx) {
   return { ticket: child, status: 'set' };
 }
 
-/** A rate limit or a 401 fails every remaining write the same way — stop instead of firing doomed PUTs. */
-function haltReason(result) {
-  if (result.kind === 'rate-limited' || result.httpStatus === 429) return 'a tracker rate limit';
-  if (result.httpStatus === 401) return 'an authentication failure (401)';
-  return null;
-}
-
-async function setAll(pending, epic, ctx) {
-  const results = [];
-  let haltedBy = null;
-  for (const child of pending) {
-    if (haltedBy) {
-      ctx.stream.write(`  ${child} not attempted — the batch stopped after ${haltedBy}.\n`);
-      results.push({ ticket: child, status: 'skipped', reason: 'batch-halted' });
-      continue;
-    }
-    const result = await setOne(child, epic, ctx);
-    results.push(result);
-    haltedBy = haltReason(result);
-  }
-  return results;
-}
+const setAll = (pending, epic, ctx) => runSerial(pending, (child) => setOne(child, epic, ctx), ctx.stream);
 
 function writeSummary(results, alreadyUnder, epic, stream) {
   const names = (pick) => results.filter(pick).map(r => r.ticket).join(', ');

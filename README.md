@@ -468,7 +468,7 @@ Every note is scanned before saving — anything shaped like a real secret (API 
 
 **Removing a note:** `ticketlens note delete --id="..." [--ticket=KEY]` removes a note from your local vault. Local only — if it was already pushed to a team, teammates who pulled it keep their copy; deleting it there too is a manager action from the Console (Admin > Recall).
 
-**Any MCP-capable AI harness:** `ticketlens mcp` starts a stdio [MCP](https://modelcontextprotocol.io) server exposing `fetch`, `triage`, `compliance`, `review`, `standup`, `pr`, `stats`, `issue_types`, `history`, `collisions`, `ledger`, `doctor`, `recall_add`, `recall_update`, `recall_delete`, `recall_search`, `ticket_comment`, `ticket_transition`, `ticket_assign`, `ticket_duplicates`, `ticket_search`, `ticket_link`, `ticket_update`, `ticket_create`, `ticket_worklog`, and `ticket_parent` as native tools — every CLI action now has an MCP tool, so any MCP-compatible AI assistant, not just Claude Code, can call them directly instead of constructing a shell command. It's a thin adapter over the exact same code as the CLI commands above — same license gate per tool, same secret scan/local vault/tracker writes, same team sync — nothing is reimplemented. `fetch`, `doctor`, `standup`, and `ticket_search` are Free; `triage`'s base scan is Free with some options gated Pro/Team, same as the CLI (`ticketlens triage --help`); `compliance` and `pr` are Free, sharing a 3-checks/month cap on their requirements-coverage section, Pro unlimited; `compliance` additionally accepts `consensus: true` (Pro) to replace the local deterministic matcher with a multi-agent AI review, run server-side against a "consensus" role configured at Console > Admin > AI Roles (2+ providers from the team's shared pool), and always implies `--yes` under MCP since there's no TTY for the cost-confirmation prompt; `review` is Free for branch/files/ticket context, with its coverage/focus section requiring Pro as a plain license check — it does not draw from that same monthly counter; `stats` is Free with a 7-day lookback cap, Pro extends it to 30 days, same split as the CLI (`ticketlens stats --help`); `issue_types` is Free and Jira-only — pre-fetches and caches a profile's real creatable projects and issue types ahead of a `ticket_create` attempt, sharing its cache with that tool's own reactive enrichment; accepts an optional `project` to skip the full scan and return just that one project's types (3-day cache, vs. 7-day for the full scan); Linear/GitHub profiles get a clear "not available" instead of an empty result; `history` reads local triage history only (zero network) and requires Pro; `collisions` requires `ticketlens login` (Console access) plus a Team license; `ledger` exports the local, signed compliance audit trail (zero network) and requires Pro; every other tool needs Pro. `recall_update` overwrites an existing Recall note's body — internal plumbing for the note quality loop, not typically called directly; its `attachments` array appends new files to whatever the note already has, same as `recall_add`'s, never replacing existing ones. `recall_delete` is destructive and local-vault-only — requires `confirm: true` alongside `id` to actually execute; there is no interactive y/N prompt under MCP (no real terminal to prompt against), so omitting it always fails rather than silently blocking. Point your harness's MCP config at it: `{ "command": "ticketlens", "args": ["mcp"] }` — or run `ticketlens mcp install` in a project to write that entry into its `.mcp.json` for you (creates the file if it doesn't exist, merges in if it does — never touches any other entry already there; `--dry-run` to preview first).
+**Any MCP-capable AI harness:** `ticketlens mcp` starts a stdio [MCP](https://modelcontextprotocol.io) server exposing `fetch`, `triage`, `compliance`, `review`, `standup`, `pr`, `stats`, `issue_types`, `history`, `collisions`, `ledger`, `doctor`, `recall_add`, `recall_update`, `recall_delete`, `recall_search`, `ticket_comment`, `ticket_transition`, `ticket_assign`, `ticket_duplicates`, `ticket_search`, `ticket_link`, `ticket_update`, `ticket_create`, `ticket_worklog`, `ticket_parent`, and `ticket_plan` as native tools — every CLI action now has an MCP tool, so any MCP-compatible AI assistant, not just Claude Code, can call them directly instead of constructing a shell command. It's a thin adapter over the exact same code as the CLI commands above — same license gate per tool, same secret scan/local vault/tracker writes, same team sync — nothing is reimplemented. `fetch`, `doctor`, `standup`, and `ticket_search` are Free; `triage`'s base scan is Free with some options gated Pro/Team, same as the CLI (`ticketlens triage --help`); `compliance` and `pr` are Free, sharing a 3-checks/month cap on their requirements-coverage section, Pro unlimited; `compliance` additionally accepts `consensus: true` (Pro) to replace the local deterministic matcher with a multi-agent AI review, run server-side against a "consensus" role configured at Console > Admin > AI Roles (2+ providers from the team's shared pool), and always implies `--yes` under MCP since there's no TTY for the cost-confirmation prompt; `review` is Free for branch/files/ticket context, with its coverage/focus section requiring Pro as a plain license check — it does not draw from that same monthly counter; `stats` is Free with a 7-day lookback cap, Pro extends it to 30 days, same split as the CLI (`ticketlens stats --help`); `issue_types` is Free and Jira-only — pre-fetches and caches a profile's real creatable projects and issue types ahead of a `ticket_create` attempt, sharing its cache with that tool's own reactive enrichment; accepts an optional `project` to skip the full scan and return just that one project's types (3-day cache, vs. 7-day for the full scan); Linear/GitHub profiles get a clear "not available" instead of an empty result; `history` reads local triage history only (zero network) and requires Pro; `collisions` requires `ticketlens login` (Console access) plus a Team license; `ledger` exports the local, signed compliance audit trail (zero network) and requires Pro; every other tool needs Pro. `recall_update` overwrites an existing Recall note's body — internal plumbing for the note quality loop, not typically called directly; its `attachments` array appends new files to whatever the note already has, same as `recall_add`'s, never replacing existing ones. `recall_delete` is destructive and local-vault-only — requires `confirm: true` alongside `id` to actually execute; there is no interactive y/N prompt under MCP (no real terminal to prompt against), so omitting it always fails rather than silently blocking. Point your harness's MCP config at it: `{ "command": "ticketlens", "args": ["mcp"] }` — or run `ticketlens mcp install` in a project to write that entry into its `.mcp.json` for you (creates the file if it doesn't exist, merges in if it does — never touches any other entry already there; `--dry-run` to preview first).
 
 `note add`'s save confirmation and `recall`'s search results are styled by default in a terminal; add `--plain` to either for bare, pipe-safe output. `recall` always shows each note's file ID (e.g. `[1784135399545-fe01c4.md]`) so you can open it directly (`cat ~/.ticketlens/recall/<PREFIX>/<id>`), or pass `--full` to print the full body content inline instead. Each result shows a relative time (`2h ago`, `3d ago`) rather than a bare date — the full-precision timestamp is always in the note file's own frontmatter.
 
@@ -488,7 +488,7 @@ ticketlens mcp install          # Register it in the current project's .mcp.json
 ticketlens mcp install --dry-run  # Preview without writing
 ```
 
-Exposes 24 tools (`fetch`, `triage`, `compliance`, `review`, `standup`, `pr`, `stats`, `issue_types`, `history`, `collisions`, `ledger`, `doctor`, `recall_*`, `ticket_*`) to any MCP-compatible AI harness. Starting the server and `mcp install` are ungated; each tool enforces its own tier at call time. Per-tool tiers and details are in the "Any MCP-capable AI harness" paragraph under [Recall](#recall).
+Exposes 25 tools (`fetch`, `triage`, `compliance`, `review`, `standup`, `pr`, `stats`, `issue_types`, `history`, `collisions`, `ledger`, `doctor`, `recall_*`, `ticket_*`) to any MCP-compatible AI harness. Starting the server and `mcp install` are ungated; each tool enforces its own tier at call time. Per-tool tiers and details are in the "Any MCP-capable AI harness" paragraph under [Recall](#recall).
 
 ---
 
@@ -519,9 +519,13 @@ ticketlens worklog --help                                    # All options, limi
 ticketlens parent PROJ-1 PROJ-2 PROJ-3                       # Preview putting tickets under an epic — writes nothing
 ticketlens parent PROJ-1 PROJ-2 PROJ-3 --confirm             # Put several tickets under one epic (Jira, Linear)
 ticketlens parent --help                                     # All options, limits, and examples
+ticketlens plan PROJ-1 PROJ-2 --sprint=42                    # Preview a sprint change — writes nothing (Jira Cloud only)
+ticketlens plan PROJ-1 PROJ-2 --sprint="Sprint 12" --team=36885b3c-1bf0-4f85-a357-c5b858c31de4 --confirm  # Set sprint and team on several tickets
+ticketlens plan PROJ-1 --sprint=none --team=none --confirm   # Take a ticket out of its sprint and clear its team
+ticketlens plan --help                                       # All options, limits, and examples
 ```
 
-Write directly to the ticket in its real tracker — Jira, GitHub, or Linear — from your terminal or an AI session via `ticket_comment`/`ticket_transition`/`ticket_assign`/`ticket_duplicates`/`ticket_search`/`ticket_link`/`ticket_update`/`ticket_create`/`ticket_worklog`/`ticket_parent` MCP tools. Requires a Pro license. On Jira, `ticket_link` echoes the link as Jira stored it, and `ticket_create`/`ticket_update` take `epicName` to name an epic.
+Write directly to the ticket in its real tracker — Jira, GitHub, or Linear — from your terminal or an AI session via `ticket_comment`/`ticket_transition`/`ticket_assign`/`ticket_duplicates`/`ticket_search`/`ticket_link`/`ticket_update`/`ticket_create`/`ticket_worklog`/`ticket_parent`/`ticket_plan` MCP tools. Requires a Pro license. On Jira, `ticket_link` echoes the link as Jira stored it, and `ticket_create`/`ticket_update` take `epicName` to name an epic.
 
 `ticketlens transition` with just a ticket key lists the tracker's current valid options without changing anything (Jira: real workflow transitions for that issue; GitHub: open/closed; Linear: team-scoped workflow states). Add both `--target` and `--confirm` to execute — `--confirm` is a deliberate two-step gate: a behavioral nudge and forensic trail, not a hard security guarantee. Every write, once resolved, is re-validated against the tracker's current state immediately before executing — never a blind write against a stale option.
 
@@ -554,6 +558,23 @@ Write directly to the ticket in its real tracker — Jira, GitHub, or Linear —
 - A Jira epic with no Epic Name labels its children "unlabelled-KEY"; `parent` warns and names the fix.
 - `ticketlens parent --help` lists every option.
 
+`ticketlens plan KEY [KEY ...]` puts many tickets into a sprint, a team, or both.
+
+- Jira Cloud only; Server/DC, GitHub and Linear are refused.
+- `--sprint=` takes an id, an exact sprint name, or `none`.
+- `--team=` takes a team id (UUID), a team profile URL, or `none`.
+- Team names are not looked up; copy the id from the team's profile URL.
+- Limits per call: 50 tickets, no repeats, no sub-tasks.
+- Every ticket is read first; a missing ticket, sub-task or closed sprint blocks the call.
+- The preview lists every sprint a write replaces; closed ones are marked.
+- Two sprints with one name are listed, never guessed between.
+- Planning into an active sprint is flagged in the preview.
+- A ticket already in place is skipped, so a repeat is harmless.
+- Nothing is written without `--confirm`; without it you get a preview.
+- Writes go one at a time; a rate limit or 401 stops the batch.
+- Each write is read back from Jira; a mismatch is reported.
+- `ticketlens plan --help` lists every option.
+
 `ticketlens duplicates` is read-only — it never links or changes anything, just lists likely matches in the same project. No tracker (Jira/GitHub/Linear) scores similarity server-side, so ranking happens locally from title/description word overlap; treat a match as a nudge to check manually, not a verdict. That local scoring can also miss a real duplicate — an empty result means none were found by this heuristic, not a confirmed absence. `--threshold=N` (0–1, default 0.35) controls how loose a match counts.
 
 `ticketlens search` finds Jira tickets by topic. It is read-only, Free, and Jira only. Plain terms must all match; `--project=KEY[,KEY]` limits them. `*` and `?` work as wildcards inside a term (`log*`, `te?t`), but Jira does not allow one as the first character. A term that starts with a dash needs a `--` first: `ticketlens search -- -test`; a leading `-` or `!` is sent as a plain character, so Jira does not read it as NOT. `--jql="..."` sends your own JQL to Jira exactly as written — nested OR/AND groups and `ORDER BY` included — and cannot be combined with terms or `--project`. It shows at most 25 tickets and says when more match; a query Jira rejects shows Jira's own error. One Jira site per call: `--profile=NAME` picks it. The `ticket_search` MCP tool takes `jql`, or `terms` plus optional `projects`.
@@ -568,7 +589,7 @@ Write directly to the ticket in its real tracker — Jira, GitHub, or Linear —
 
 **A bad `--project`/`--type` gets a better error, automatically.** If create fails because the project or issue type doesn't exist, TicketLens fetches your tracker's real, current project list (and, for Jira, the real issue types for that project) and shows them alongside the failure — e.g. `Known creatable projects: CNV1, CNV2.` — rather than a bare tracker error. This is reactive only: it never runs on a successful create, never auto-retries the write, and is cached locally per profile for 3 days (a targeted, single-project lookup — same bar `issue-types --project=KEY` uses) so a burst of failed attempts doesn't re-fetch every time. `ticketlens issue-types` (below) is the proactive counterpart — pre-fetches and caches the same data ahead of time, so a `create` right after it is a pure cache hit.
 
-`parent` has no debounce: setting the same epic twice changes nothing. The other seven write actions (comment/transition/assign/link/update/create/worklog) have a short local debounce (10s) against an accidental double-fire (a flaky retry, hitting enter twice), and every successful write is appended to a local, append-only audit log (`~/.ticketlens/ticket-action-log.jsonl`). A write that times out is never retried automatically — unlike Recall notes, ticket writes aren't naturally idempotent, so a timed-out attempt is surfaced to you instead of silently repeated. `duplicates` has neither, since nothing is written.
+`parent` and `plan` have no debounce: setting the same epic, sprint or team twice changes nothing. The other seven write actions (comment/transition/assign/link/update/create/worklog) have a short local debounce (10s) against an accidental double-fire (a flaky retry, hitting enter twice), and every successful write is appended to a local, append-only audit log (`~/.ticketlens/ticket-action-log.jsonl`). A write that times out is never retried automatically — unlike Recall notes, ticket writes aren't naturally idempotent, so a timed-out attempt is surfaced to you instead of silently repeated. `duplicates` has neither, since nothing is written.
 
 ---
 
@@ -921,6 +942,9 @@ ticketlens worklog --help                                  # Worklog help: optio
 ticketlens parent CNV1-1 CNV1-2 CNV1-3                      # Preview putting tickets under an epic — writes nothing [Pro]
 ticketlens parent CNV1-1 CNV1-2 CNV1-3 --confirm            # Put several tickets under one epic (Jira, Linear) [Pro]
 ticketlens parent --help                                   # Parent help: options, limits, examples
+ticketlens plan CNV1-1 CNV1-2 --sprint=42                   # Preview a sprint change — writes nothing (Jira Cloud only) [Pro]
+ticketlens plan CNV1-1 CNV1-2 --sprint="Sprint 12" --confirm  # Put several tickets into a sprint (Jira Cloud only) [Pro]
+ticketlens plan --help                                     # Plan help: options, limits, examples
 
 # ── Stats ──────────────────────────────────────────────────────────────────────
 ticketlens stats                              # Response-time metrics from local history
@@ -989,6 +1013,7 @@ ticketlens triage --help                      # Triage subcommand help
 ticketlens review --help                      # Review subcommand help
 ticketlens worklog --help                     # Worklog subcommand help
 ticketlens parent --help                      # Parent subcommand help
+ticketlens plan --help                        # Plan subcommand help
 ticketlens cache --help                       # Cache overview help
 ticketlens cache size --help                  # Cache size help
 ticketlens cache clear --help                 # Cache clear help
@@ -1031,6 +1056,7 @@ ticketlens update CNV1-2 --title="..."   # Update title/description/labels/prior
 ticketlens create --project=CNV1 --type="Task" --summary="..."  # Create a new ticket
 ticketlens worklog CNV1-2=1h30m --confirm  # Log time on a Jira ticket
 ticketlens parent CNV1-1 CNV1-2 --confirm  # Put tickets under an epic
+ticketlens plan CNV1-1 CNV1-2 --sprint=42 --confirm  # Put tickets into a sprint (Jira Cloud)
 ticketlens activate YOUR-LICENSE-KEY     # Activate Pro license
 ```
 
@@ -1207,6 +1233,7 @@ Recently shipped:
 - **Recall Stop-hook fix** — the end-of-session Recall reminder no longer fires because of file writes; only real ticket writes (comment, transition, assign, update) arm it. Also hardened against malformed transcripts and a session-id path-collision bug found by adversarial testing. Pro+/Team accounts now get a silent pass instead of a hard block, since the autonomous background capture already covers them; free tier is unchanged
 - **Console: no repeat request on same-page menu clicks** — sidebar links, the header gear and Settings tabs skip the request when they point at the page you are on
 - **Epic Name** (`--epic-name`, `epicName` MCP) — epics created on company-managed Jira get a name, so children no longer show `unlabelled-KEY`; `update` fixes existing ones. Pro tier
+- **Plan** (`ticketlens plan`, `ticket_plan` MCP) — put up to 50 tickets into a sprint, a team, or both on Jira Cloud, preview first. Pro tier
 - **Parent** (`ticketlens parent`, `ticket_parent` MCP) — put up to 50 tickets under one epic on Jira or Linear, preview first. Pro tier
 - **Worklog** (`ticketlens worklog`, `ticket_worklog` MCP) — log time on Jira tickets, preview first. Pro tier
 - **Autonomous Recall capture** — TicketLens judges and saves a note after a session, no `note add` call, reusing your login. Pro+ tier

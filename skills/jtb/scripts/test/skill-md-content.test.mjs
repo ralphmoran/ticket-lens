@@ -185,15 +185,60 @@ describe('SKILL.md — write-back section documents parent', () => {
     assert.match(writeBackSection(), /`ticket_parent`/);
   });
 
-  it('counts the write family as nine, never a stale "eight"', () => {
+  it('counts the write family as ten, never a stale "nine"', () => {
     assert.doesNotMatch(writeBackSection(), /all eight/i);
-    assert.match(writeBackSection(), /all nine/i);
+    assert.doesNotMatch(writeBackSection(), /all nine/i);
+    assert.match(writeBackSection(), /all ten/i);
   });
 
   it('is bumped past 0.49.3 so update-skill propagates the parent docs', () => {
     const m = SKILL_MD.match(/jtb-skill-version:\s*([\d.]+)/);
     assert.ok(m, 'expected a jtb-skill-version marker on line 1');
     assert.notEqual(m[1], '0.49.3', 'marker must move past the pre-parent version');
+  });
+});
+
+describe('SKILL.md — write-back section documents plan', () => {
+  it('lists ticketlens plan in the bash example block, in both preview and --confirm forms', () => {
+    const section = writeBackSection();
+    assert.match(section, /ticketlens plan \S+ \S+ --sprint=[^\n]*#[^\n]*preview/i, 'expected a preview-form example');
+    assert.match(section, /ticketlens plan [^\n]*--confirm/, 'expected a --confirm example');
+  });
+
+  it('states Jira Cloud only, the sub-task refusal, and the 50-ticket cap', () => {
+    const section = writeBackSection();
+    assert.match(section, /`plan`[^\n]*Jira Cloud only/i);
+    assert.match(section, /sub-task/i);
+    assert.match(section, /\b50 tickets\b/);
+  });
+
+  it('documents plan as short bullets — a lead line plus at least eight bullets of 15 words or fewer', () => {
+    const section = writeBackSection();
+    const start = section.indexOf('`plan KEY');
+    assert.notEqual(start, -1, 'expected the plan lead line');
+    const block = section.slice(start).split('\n\n')[0];
+    const bullets = block.split('\n').filter((l) => l.startsWith('- '));
+    assert.ok(bullets.length >= 8, `expected a bullet list, found ${bullets.length} bullets`);
+    for (const bullet of bullets) {
+      const words = bullet.slice(2).trim().split(/\s+/).length;
+      assert.ok(words <= 15, `bullet has ${words} words: ${bullet}`);
+    }
+  });
+
+  it('tells the AI to warn about an active sprint and about replacing a ticket\'s current sprint', () => {
+    const block = writeBackSection().slice(writeBackSection().indexOf('`plan KEY')).split('\n\n')[0];
+    assert.match(block, /active sprint/i);
+    assert.match(block, /replaces|moved/i);
+  });
+
+  it('names the ticket_plan MCP tool in the use-MCP-not-bash callout', () => {
+    assert.match(writeBackSection(), /`ticket_plan`/);
+  });
+
+  it('is bumped past 0.52.0 so update-skill propagates the plan docs', () => {
+    const m = SKILL_MD.match(/jtb-skill-version:\s*([\d.]+)/);
+    assert.ok(m, 'expected a jtb-skill-version marker on line 1');
+    assert.notEqual(m[1], '0.52.0', 'marker must move past the pre-plan version');
   });
 });
 
