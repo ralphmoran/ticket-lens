@@ -1261,6 +1261,8 @@ npm test
 See [ROADMAP.md](ROADMAP.md) for the full plan.
 
 Recently shipped:
+- **`ticketlens worklogs` and `timesheet`** — read who logged what and when, with totals against estimate; fetch briefs show time. Free, Jira only; `timesheet --user` is Team
+- **`ticketlens plan`** — set sprint and Atlassian Team on many tickets at once, with a preview first. Pro, Jira Cloud only
 - **Labels and link direction in briefs** — `fetch` lists ticket labels and states each link, e.g. `PROJ-1 is blocked by PROJ-2`. `pr` and the MCP `fetch`/`pr` tools use the same wording. `ticket_link` on Jira echoes the link as Jira stored it. Jira triage no longer drops labels, so label rules match and `triage --push` sends them
 - **Public API and webhooks** — per-integrator scoped API keys, a curated `/v1/public` surface (triage snapshots, Recall notes, digest send) with an OpenAPI 3.1 contract, and signed `triage.pushed` webhooks. Keys and endpoints are managed in Console > Settings > API Keys. Pro (60 requests/min) and Team (120 requests/min)
 - **Upsell tip without a price** — the `--summarize` tip after a deep `fetch` now says "(Pro)" instead of a hardcoded price; plans and prices live in the Console

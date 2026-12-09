@@ -600,7 +600,7 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Commit `ticket-lens@1205dda`, shipped in `ticketlens@0.43.17` (beta). Filed 2026-11-11, ROADMAP 90.
     - Details kept local.
 
-70. **Bulk-set an epic (parent) on many tickets.** Filed 2026-11-11, ROADMAP 91.
+70. ~~**Bulk-set an epic (parent) on many tickets.**~~ DONE 2026-11-11, `ticket-lens@1cc8f43` + fix `4ee118d`, published `ticketlens@0.43.12`. Filed 2026-11-11, ROADMAP 91.
     - Origin: user request.
     - Today: `ticket_update` has no parent field; `ticket_link` writes link types only.
     - Wanted: new command and MCP tool, `ticketlens parent EPIC-1 KEY-1 KEY-2 ...`.
@@ -625,39 +625,35 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Decided 2026-12-01: old empty snapshots are skipped once, then rewritten silently.
     - Severity: medium; the feature is silently dead.
 
-75. **Read Jira worklogs: time logged, estimates and who worked when.** Filed 2026-11-24, ROADMAP 96.
-    - Origin: user request, marked important. Today only `ticket_worklog` writes time; nothing reads it.
-    - Verified live on Cloud (CNV1-2): 60s test entry added, read, deleted, estimate untouched.
-    - One issue: `GET /issue/{key}/worklog`, params `startedAfter`, `startedBefore`, `startAt`, `maxResults`, `expand=properties`.
-    - Entry: `id`, `issueId`, `author`, `updateAuthor`, `started`, `created`, `updated`, `timeSpent`, `timeSpentSeconds`.
-    - Entry also has `comment` (ADF on v3) and `visibility` (absent when unrestricted).
-    - Issue fields: `timetracking`, `timespent`, `aggregatetimespent`, estimates, `progress`, `workratio`.
-    - The inline `worklog` issue field returns at most 20 entries; use the endpoint.
-    - JQL works: `timespent`, `worklogAuthor`, `worklogDate`, `worklogComment`; one query gives a timesheet.
-    - Cloud only: `/worklog/updated`, `/worklog/deleted`, `POST /worklog/list`; the feed lagged over 15s.
-    - `/configuration/timetracking/options` returns hours per day and days per week for `d`/`w` display.
-    - Server/DC 9.12 docs: same endpoint, no query params, all entries; visibility is group or role.
-    - Not verified: other readers' view of restricted entries, Server/DC live, sub-task roll-up.
-    - Linear and GitHub have no worklog API (row 56), so they are refused.
-    - Proposed: `ticketlens worklogs KEY...` and MCP `ticket_worklogs`, read-only: entries plus totals versus estimate.
-    - Proposed: `ticketlens timesheet --user --from --to`, one JQL query, grouped by day and ticket.
-    - Proposed: one `**Time:**` line in `fetch` briefs: spent, estimate, remaining.
-    - Author names and comments must go through `singleLine` and `blockText` (see #62).
-    - Open: tier for reads; whole-team timesheets; `Time:` line default on or off.
+75. ~~**Read Jira worklogs: time logged, estimates and who worked when.**~~ DONE 2026-12-09, `ticket-lens@6c0a872`. Filed 2026-11-24, ROADMAP 96.
+    - Done: `worklogs` and `timesheet`, plus MCP `ticket_worklogs` and `ticket_timesheet`.
+    - Fetch briefs show a Time item when the ticket has time data.
+    - Free and Jira only; `timesheet --user` is Team.
+    - Limits: 20 tickets, 500 entries each, 31 days, 50 per timesheet.
+    - Live on `CNV1-2`: one 60s worklog, read, then deleted; estimate unchanged.
+    - Not verified: restricted entries for other readers, Server/DC live, sub-task roll-up.
 
 76. **Harden local license trust further.** Filed 2026-12-02, ROADMAP 97.
     - Details kept local.
 
-77. **Set sprint and team on many tickets.** Filed 2026-12-07, ROADMAP 98.
-    - Origin: user request. Raw Jira REST is not allowed, so TicketLens needs the write.
-    - Today: `ticket_update` sets title, description, labels and priority only.
-    - Today: sprint is read-only, from `customfield_10020` (`jira-client.mjs:26-34`); team is absent.
-    - Wanted: one command and MCP tool; sprint, team, or both, on an explicit key list.
-    - Proposed: `ticketlens plan KEY... --sprint=NAME --team=NAME`; MCP `ticket_plan`.
-    - Shape: mirrors `parent`; preview first, writes only with `--confirm`.
-    - One write per ticket; report each result; keep going after a failure; read back.
-    - Sprint: match by name or id; refuse a closed sprint; list matches when ambiguous.
-    - Team: the Atlassian Team field, found by field lookup, not a fixed id.
-    - Not verified: Jira endpoints, Team field type, Server/DC sprint and team, Linear cycles.
-    - Gotcha: the sprint read uses a fixed field id; another site may differ.
-    - Open: command name; tier; Linear `cycleId` and team move; remove from sprint.
+77. ~~**Set sprint and team on many tickets.**~~ DONE 2026-12-09, `ticket-lens@8b36199`. Filed 2026-12-07, ROADMAP 98.
+    - Done: `ticketlens plan` and MCP `ticket_plan`; Pro; Jira Cloud only.
+    - Sprint: id, exact name among active and future sprints, or `none`; closed refused.
+    - Team: UUID or team profile URL, or `none`; found by field type, never by name.
+    - Team names are not looked up: the Teams API needs an orgId we cannot read.
+    - Live on `CNV1-2`: sprint and team set and clear verified by independent REST reads.
+    - Team set via a team profile URL; an unknown team id is refused by Jira (400).
+    - Preview lists every sprint a write replaces, closed ones marked.
+    - Docs and live finding: Team schema key differs (`atlassian-team` live vs `rm-teams-custom-field-team`).
+
+78. **Plan on Linear: set a cycle on many issues.** Filed 2026-12-09, ROADMAP 99.
+    - Origin: #77 scope cut; `plan` refuses Linear today.
+    - Wanted: `plan --sprint=` maps to a Linear cycle, by number or name, in the issue's team.
+    - Open: moving an issue to another team; likely changes its identifier, not verified.
+    - Blocked: no Linear profile on this machine, so nothing can be live-tested.
+
+79. **Read the Sprint field by schema, not a fixed id.** Filed 2026-12-09, ROADMAP 100.
+    - Origin: #77 gotcha. `jira-client.mjs:26-34,81,382` hardcode `customfield_10020`.
+    - Effect: a site with another Sprint field id shows no sprint in briefs and `triage --sprint`.
+    - Wanted: look the id up once per site, as `plan` does in `jira-plan-client.mjs`.
+    - Fine on corenexus today: its Sprint field is `customfield_10020`.
