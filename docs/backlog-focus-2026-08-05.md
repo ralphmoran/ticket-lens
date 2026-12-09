@@ -647,3 +647,17 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
 
 76. **Harden local license trust further.** Filed 2026-12-02, ROADMAP 97.
     - Details kept local.
+
+77. **Set sprint and team on many tickets.** Filed 2026-12-07, ROADMAP 98.
+    - Origin: user request. Raw Jira REST is not allowed, so TicketLens needs the write.
+    - Today: `ticket_update` sets title, description, labels and priority only.
+    - Today: sprint is read-only, from `customfield_10020` (`jira-client.mjs:26-34`); team is absent.
+    - Wanted: one command and MCP tool; sprint, team, or both, on an explicit key list.
+    - Proposed: `ticketlens plan KEY... --sprint=NAME --team=NAME`; MCP `ticket_plan`.
+    - Shape: mirrors `parent`; preview first, writes only with `--confirm`.
+    - One write per ticket; report each result; keep going after a failure; read back.
+    - Sprint: match by name or id; refuse a closed sprint; list matches when ambiguous.
+    - Team: the Atlassian Team field, found by field lookup, not a fixed id.
+    - Not verified: Jira endpoints, Team field type, Server/DC sprint and team, Linear cycles.
+    - Gotcha: the sprint read uses a fixed field id; another site may differ.
+    - Open: command name; tier; Linear `cycleId` and team move; remove from sprint.
