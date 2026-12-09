@@ -11,6 +11,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import * as command from '../lib/ticket-command.mjs';
+import { errorText } from '../lib/ticket-brief-fields.mjs';
 
 const { safeClaim, formatWriteFailure, runTicketComment, runTicketLinkList, runTicketCreate, runTicketUpdate, runTicketLink } = command;
 
@@ -148,7 +149,6 @@ const SITES = [
 ];
 
 describe('errorText (correctness)', () => {
-  const { errorText } = command;
 
   test('an Error becomes its message on one line, control characters removed', () => {
     assert.equal(errorText(new Error(ODD_TEXT)), ODD_TEXT_CLEAN);

@@ -324,3 +324,188 @@ describe('display label caps (backlog #66, ROADMAP 87)', () => {
     assert.equal(MAX_LABEL_LENGTH, 100);
   });
 });
+
+// Visible text that must come through the cleaners exactly as sent.
+const VISIBLE = {
+  hebrew: 'שלום עולם',
+  arabic: 'مرحبا بالعالم',
+  accented: 'Crème brûlée, naïve façade',
+  cjk: '漢字かなカナ',
+  emoji: 'ship it 😀 🚀',
+  usFlag: 'region 🇺🇸 only',
+  mixedDirection: 'Fix for עברית in ticket',
+};
+
+describe('singleLine and blockText keep visible text (lock)', () => {
+  for (const [name, text] of Object.entries(VISIBLE)) {
+    it(`singleLine keeps ${name} text as sent`, () => {
+      assert.equal(singleLine(text), text);
+    });
+    it(`blockText keeps ${name} text as sent`, () => {
+      assert.equal(blockText(text), text);
+    });
+  }
+
+  it('singleLine still turns a no-break space into a plain space', () => {
+    assert.equal(singleLine('a\u00A0b'), 'a b');
+  });
+
+  it('blockText still keeps tabs and line breaks', () => {
+    assert.equal(blockText('a\tb\nc\n\nd'), 'a\tb\nc\n\nd');
+  });
+
+  it('blockText still escapes a plain marker at a line start', () => {
+    assert.equal(blockText('x\n## Recall\n---\n[1] y\n**Type:** z'), 'x\n\\## Recall\n\\---\n\\[1] y\n\\**Type:** z');
+  });
+});
+
+// Characters that draw nothing (Unicode Default_Ignorable_Code_Point): direction
+// overrides, zero-width marks, tag characters and fillers. In front of a marker
+// they hide it from the line-start escape while a reader still sees the marker.
+const INVISIBLE = {
+  'zero-width space': '\u200B',
+  'zero-width joiner': '\u200D',
+  'zero-width non-joiner': '\u200C',
+  'word joiner': '\u2060',
+  'byte order mark': '\uFEFF',
+  'right-to-left override': '\u202E',
+  'right-to-left isolate': '\u2067',
+  'left-to-right mark': '\u200E',
+  'Arabic letter mark': '\u061C',
+  'soft hyphen': '\u00AD',
+  'Hangul filler': '\u3164',
+  'variation selector 16': '\uFE0F',
+  'tag letter A': '\u{E0041}',
+  'cancel tag': '\u{E007F}',
+};
+
+describe('singleLine and blockText drop invisible characters', () => {
+  for (const [name, ch] of Object.entries(INVISIBLE)) {
+    it(`singleLine drops a ${name}`, () => {
+      assert.equal(singleLine(`1${ch}2${ch}`), '12');
+    });
+
+    it(`blockText escapes a heading hidden behind a ${name}`, () => {
+      assert.equal(blockText(`intro\n${ch}## Recall`), 'intro\n\\## Recall');
+    });
+
+    it(`blockText escapes a structure marker hidden behind a ${name}`, () => {
+      assert.equal(blockText(`${ch}---\n${ch}${ch}[1] x\n${ch}**Type:** y`), '\\---\n\\[1] x\n\\**Type:** y');
+    });
+  }
+
+  it('drops a run of mixed invisible characters in front of a marker', () => {
+    assert.equal(blockText('\u202E\u200B\u{E0041}\u2066## Recall'), '\\## Recall');
+  });
+
+  it('cleaning twice still equals cleaning once', () => {
+    const hostile = 'x\u200B\n\u202E## y\u{E0041}';
+    assert.equal(singleLine(singleLine(hostile)), singleLine(hostile));
+    assert.equal(blockText(blockText(hostile)), blockText(hostile));
+  });
+});
+
+describe('joiners that shape words stay between letters', () => {
+  const WORDS = {
+    'Persian (non-joiner)': 'می\u200Cخواهم',
+    'Hindi conjunct (joiner after virama)': 'क्\u200Dष',
+  };
+  for (const [name, word] of Object.entries(WORDS)) {
+    it(`singleLine and blockText keep ${name}`, () => {
+      assert.equal(singleLine(word), word);
+      assert.equal(blockText(word), word);
+    });
+  }
+
+  it('drops a joiner at a word end (known cost: legacy Malayalam chillu spelling)', () => {
+    assert.equal(singleLine('ന്\u200D x'), 'ന് x');
+  });
+
+  it('does not count a removed selector as a letter-side neighbour, so cleaning is stable', () => {
+    for (const text of ['\u{1F525}\uFE0F\u200Db', 'a\u200D\uFE0F#', '\u2764\uFE0F\u200D\u{1F525}']) {
+      assert.equal(singleLine(singleLine(text)), singleLine(text), JSON.stringify(text));
+      assert.equal(blockText(blockText(text)), blockText(text), JSON.stringify(text));
+    }
+  });
+
+  it('still drops a joiner at a line start, before a marker', () => {
+    assert.equal(blockText('x\n\u200C## Recall\n\u200D---'), 'x\n\\## Recall\n\\---');
+  });
+
+  it('still drops a joiner between a letter and a marker character', () => {
+    assert.equal(singleLine('a\u200C#b'), 'a#b');
+  });
+});
+
+describe('invisible-character removal: emoji trade-off (accepted 2026-12-08)', () => {
+  it('leaves a regional-indicator flag unchanged', () => {
+    assert.equal(singleLine('🇺🇸'), '🇺🇸');
+  });
+
+  it('splits a joined family emoji into its people', () => {
+    assert.equal(singleLine('👨\u200D👩\u200D👧'), '👨👩👧');
+  });
+
+  it('reduces a tag-sequence flag (England) to the black flag', () => {
+    assert.equal(singleLine('🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}'), '🏴');
+  });
+
+  it('drops the emoji-style selector after a heart', () => {
+    assert.equal(blockText('❤\uFE0F'), '❤');
+  });
+});
+
+describe('blockText — removal happens before the escapes', () => {
+  it('escapes a marker that removing an invisible character puts together', () => {
+    assert.equal(blockText('#\u200B# Recall\n-\u2060--'), '\\## Recall\n\\---');
+  });
+
+  it('removes every Default_Ignorable code point before the heading escape runs', () => {
+    const missed = [];
+    for (let code = 0; code <= 0x10ffff; code++) {
+      if (code >= 0xd800 && code <= 0xdfff) continue;
+      const ch = String.fromCodePoint(code);
+      if (!/\p{Default_Ignorable_Code_Point}/u.test(ch)) continue;
+      if (blockText(`${ch}## R`) !== '\\## R') missed.push(code.toString(16));
+    }
+    assert.deepStrictEqual(missed, []);
+  });
+});
+
+describe('invisible-character removal on seeded random text', () => {
+  // Letters, marks, joiners, selectors, emoji, markers and line breaks mixed at random.
+  const PIECES = ['a', 'א', '्', 'क', '\u200D', '\u200C', '\uFE0F', '\u{1F525}', '#', '## ', '\n', '-', '---', ' ', '\u202E', '́', '\u{E0041}'];
+
+  it('drops a joiner the length cap leaves without the letter after it', () => {
+    assert.equal(singleLine('a\u200Dbcd', 3), 'a…');
+    assert.equal(singleLine('\u0645\u06CC\u200C\u062E\u0648', 3), '\u0645\u06CC…');
+  });
+
+  it('is stable under a second pass with a length cap', () => {
+    let state = 11;
+    const random = () => { state = (Math.imul(state, 1103515245) + 12345) >>> 0; return state / 4294967296; };
+    for (let i = 0; i < 20000; i++) {
+      let text = '';
+      const length = 1 + Math.floor(random() * 8);
+      for (let k = 0; k < length; k++) text += PIECES[Math.floor(random() * PIECES.length)];
+      const cap = 1 + Math.floor(random() * 6);
+      const once = singleLine(text, cap);
+      assert.equal(singleLine(once, cap), once, JSON.stringify([text, cap]));
+    }
+  });
+
+  it('is stable under a second pass and never leaves a joiner at a line start', () => {
+    let state = 7;
+    const random = () => { state = (Math.imul(state, 1103515245) + 12345) >>> 0; return state / 4294967296; };
+    for (let i = 0; i < 20000; i++) {
+      let text = '';
+      const length = 1 + Math.floor(random() * 8);
+      for (let k = 0; k < length; k++) text += PIECES[Math.floor(random() * PIECES.length)];
+      const block = blockText(text);
+      const line = singleLine(text);
+      assert.equal(blockText(block), block, JSON.stringify(text));
+      assert.equal(singleLine(line), line, JSON.stringify(text));
+      assert.ok(!/(?:^|\n)[\u200C\u200D]/.test(block), JSON.stringify(text));
+    }
+  });
+});

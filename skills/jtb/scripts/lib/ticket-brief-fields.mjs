@@ -27,6 +27,21 @@ const ELLIPSIS = '…';
 // but can no longer carry terminal escape sequences (ESC, OSC, BEL) or a bare CR.
 const BLOCK_CONTROL_CHARS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 
+// Characters that draw nothing: direction overrides and isolates, zero-width
+// marks, the byte order mark, tag characters, fillers, variation selectors.
+// One in front of a marker hides it from the line-start escapes below while a
+// reader still sees the marker. Removed first, so every later rule sees the
+// text as displayed. Exception: a joiner or non-joiner (U+200D, U+200C) between
+// two letters or marks stays, since it shapes Persian and Indic words; it can
+// never precede a marker at a line start. A neighbour that is itself removed
+// (a variation selector is a mark) does not count, so cleaning twice equals
+// cleaning once. Cost: joined emoji split (family, tag flags, VS16 heart).
+const SHAPING_NEIGHBOUR = String.raw`[[\p{L}\p{M}]--\p{Default_Ignorable_Code_Point}]`;
+const INVISIBLE_CHARS = new RegExp(
+  String.raw`(?!(?<=${SHAPING_NEIGHBOUR})[\u200C\u200D]${SHAPING_NEIGHBOUR})\p{Default_Ignorable_Code_Point}`,
+  'gv',
+);
+
 const WHITESPACE_RUN = /\s+/g;
 
 // Line starts that other code reads as structure, so a body must never begin a line with one:
@@ -35,9 +50,10 @@ const WHITESPACE_RUN = /\s+/g;
 const STRUCTURE_LINE_START = /^(?:-{3,}|={3,}|\[\d+\]|\*\*(?:Type|Relation):\*\*)/gm;
 
 /**
- * Untrusted text as one clean line: every whitespace run (newlines, \r,
- * U+2028/2029, tabs, NBSP) becomes one space, then control characters are
- * removed, then the spaces they leave behind are collapsed, then it is trimmed
+ * Untrusted text as one clean line: invisible characters (INVISIBLE_CHARS) are
+ * removed, every whitespace run (newlines, \r, U+2028/2029, tabs, NBSP) becomes
+ * one space, then control characters are removed, then the spaces they leave
+ * behind are collapsed, then it is trimmed
  * and capped at `maxLength` characters. Cleaning a clean line changes nothing,
  * so a value cleaned at the boundary can be cleaned again by a renderer.
  * @param {unknown} value
@@ -45,26 +61,43 @@ const STRUCTURE_LINE_START = /^(?:-{3,}|={3,}|\[\d+\]|\*\*(?:Type|Relation):\*\*
  * @returns {string}
  */
 export function singleLine(value, maxLength = Infinity) {
-  const flat = String(value ?? '').replace(WHITESPACE_RUN, ' ');
+  const flat = String(value ?? '').replace(INVISIBLE_CHARS, '').replace(WHITESPACE_RUN, ' ');
   const text = sanitizeUntrustedText(flat).replace(WHITESPACE_RUN, ' ').trim();
   // UTF-16 length is never below the character count, so a short string needs no code-point split.
   if (text.length <= maxLength) return text;
   const chars = Array.from(text);
-  return chars.length > maxLength ? `${chars.slice(0, maxLength - 1).join('')}${ELLIPSIS}` : text;
+  if (chars.length <= maxLength) return text;
+  // The cut can part a joiner from the letter after it; it goes, as it would on a second pass.
+  return `${chars.slice(0, maxLength - 1).join('')}${ELLIPSIS}`.replace(INVISIBLE_CHARS, '');
+}
+
+const MAX_ERROR_TEXT_LENGTH = 200;
+
+/**
+ * An error as one clean line for the terminal. Trackers and servers choose the
+ * words in their errors, so every message printed goes through this one rule:
+ * one line, no control characters, at most `max` characters.
+ * @param {unknown} err - an Error, a thrown string, or anything else thrown
+ * @param {number} [max]
+ * @returns {string}
+ */
+export function errorText(err, max = MAX_ERROR_TEXT_LENGTH) {
+  return singleLine(err?.message ?? err, max) || 'unknown error';
 }
 
 /**
  * Untrusted multi-line text (a description, a comment, a Confluence page) for a
  * brief body. Its line breaks must survive, so it cannot be flattened like
- * singleLine: control characters (except tab and newline) are dropped, and every
- * line that would start a heading or a structure token (see STRUCTURE_LINE_START)
+ * singleLine: invisible characters and control characters (except tab and
+ * newline) are dropped, and every line that would start a heading or a
+ * structure token (see STRUCTURE_LINE_START)
  * is escaped with a backslash, so the text can neither drive a terminal, open a
  * section, nor forge a block boundary for budget-pruner or a marker for the handoff.
  * @param {unknown} value
  * @returns {string}
  */
 export function blockText(value) {
-  const clean = String(value ?? '').replace(BLOCK_CONTROL_CHARS, '');
+  const clean = String(value ?? '').replace(INVISIBLE_CHARS, '').replace(BLOCK_CONTROL_CHARS, '');
   return escapeLeadingHeading(clean).replace(STRUCTURE_LINE_START, '\\$&');
 }
 

@@ -22,22 +22,8 @@ import { enrichUpdateFailure } from './ticket-update-enrichment.mjs';
 import { TICKET_KEY_PATTERN, normalizeTicketKey } from './cli.mjs';
 import { scoreCandidates } from './duplicate-scorer.mjs';
 import { attachmentCapFor, attachmentLimitNotice, PAID_MAX_ATTACHMENTS } from './attachment-caps.mjs';
-import { singleLine } from './ticket-brief-fields.mjs';
+import { singleLine, errorText } from './ticket-brief-fields.mjs';
 import { createStyler } from './ansi.mjs';
-
-const MAX_ERROR_TEXT_LENGTH = 200;
-
-/**
- * An error as one clean line for the terminal. Trackers choose the words in
- * their errors, so every message printed here goes through this one rule: one
- * line, no control characters, at most `max` characters.
- * @param {unknown} err - an Error, a thrown string, or anything else thrown
- * @param {number} [max]
- * @returns {string}
- */
-export function errorText(err, max = MAX_ERROR_TEXT_LENGTH) {
-  return singleLine(err?.message ?? err, max) || 'unknown error';
-}
 
 export function parseFlag(cmdArgs, name) {
   return cmdArgs.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3);
