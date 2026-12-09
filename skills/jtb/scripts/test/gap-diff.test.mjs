@@ -142,3 +142,12 @@ describe('computeGaps', () => {
     assert.deepEqual(first, second);
   });
 });
+
+describe('computeGaps — a linked ticket with one very long blank run', () => {
+  test('finishes in under 200 ms for a 64k-character run after a list marker', () => {
+    const linked = { key: 'L-1', summary: 'linked', description: '- ' + ' '.repeat(64_000) + 'x' };
+    const started = performance.now();
+    assert.deepStrictEqual(computeGaps({ key: 'P-1', description: '', linkedTicketDetails: [linked] }), []);
+    assert.ok(performance.now() - started < 200);
+  });
+});

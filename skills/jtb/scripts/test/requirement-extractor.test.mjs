@@ -323,3 +323,159 @@ Actual: 500 error
     assert.deepStrictEqual(result, []);
   });
 });
+
+// The patterns as they stood before the whitespace rework, kept here as the
+// oracle the current extractor is compared against.
+const ORIGINAL = {
+  modalBullet: /^\s*[-*•]\s+((?:must|should|shall|ensure|verify)\b.+|.+(?:must|should|shall|ensure|verify).+)/i,
+  modalNumbered: /^\s*\d+[.)]\s+((?:must|should|shall|ensure|verify)\b.+|.+(?:must|should|shall|ensure|verify).+)/i,
+  acHeader: /^\s*(?:#+\s*|h[1-6]\.\s*)?(?:acceptance criteria|requirements|how to test)\s*:?\s*$/i,
+  nonAcHeader: /^\s*(?:#+\s*|h[1-6]\.\s*)?(?:steps to reproduce|repro(?:duction)? steps|how to reproduce)\s*:?\s*$/i,
+};
+
+// The one input shape the rework reads differently: two or more whitespace
+// characters after the marker, then a modal word glued to more letters or
+// ending the line ("-  shouldn't", "1.  ensures"). The original matched these
+// only by giving one blank back to the item, so its capture starts with a
+// blank. With a single space it never matched them either.
+const usedShorterBlankRun = (originalItem) => /^\s/.test(originalItem);
+
+function seededRandom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function randomLine(random, pieces, prefixes) {
+  let line = prefixes[Math.floor(random() * prefixes.length)];
+  const length = 1 + Math.floor(random() * 7);
+  for (let i = 0; i < length; i++) line += pieces[Math.floor(random() * pieces.length)];
+  return line;
+}
+
+describe('extractRequirements — modal list items (lock)', () => {
+  const cases = [
+    ['- must validate input', ['must validate input']],
+    ['* The API should return 404', ['The API should return 404']],
+    ['• Ensure the cache is cleared', ['Ensure the cache is cleared']],
+    ['-\tverify the token', ['verify the token']],
+    ['-    must keep four spaces', ['must keep four spaces']],
+    ['  - indented: it must work', ['indented: it must work']],
+    ['1. Must log the event', ['Must log the event']],
+    ['2) the job shall retry', ['the job shall retry']],
+    ['10.   should pad the output  ', ['should pad the output']],
+    ['- must do\rtrailing part', ['must do']],
+    ['- must\rtrailing part', []],
+    ['- nothing modal here', []],
+    ['- must', []],
+    ["- shouldn't crash", []],
+    // The spacing quirk: two blanks after the marker read like one, so a modal
+    // word glued to more letters at the item start is not an item.
+    ['-  mustx', []],
+    ["-  Shouldn't crash", []],
+    ['1.  ensures', []],
+  ];
+  for (const [line, expected] of cases) {
+    it(`reads ${JSON.stringify(line)} as ${JSON.stringify(expected)}`, () => {
+      assert.deepStrictEqual(extractRequirements(line), expected);
+    });
+  }
+
+  it('matches the original patterns on seeded random list lines, except the spacing quirk', () => {
+    const random = seededRandom(20261208);
+    const pieces = [' ', ' ', '\t', '\r', '\u2028', '\u00a0', '-', 'must', 'mustx', "shouldn't", 'ensures', 'Verify', 'a', 'x', '.'];
+    const prefixes = ['- ', '* ', '• ', '1. ', '2) ', '  - ', '-', '1.'];
+    let compared = 0;
+    let quirks = 0;
+    for (let i = 0; i < 20000; i++) {
+      const line = randomLine(random, pieces, prefixes);
+      const original = ORIGINAL.modalBullet.exec(line) ?? ORIGINAL.modalNumbered.exec(line);
+      if (!original) continue;
+      if (usedShorterBlankRun(original[1])) { quirks++; continue; }
+      compared++;
+      assert.deepStrictEqual(extractRequirements(line), [original[1].trim()], `line ${JSON.stringify(line)}`);
+    }
+    assert.ok(compared > 5000, `too few matching lines generated: ${compared}`);
+    assert.ok(quirks > 0, 'the generator must also produce the quirk shape');
+  });
+});
+
+describe('extractRequirements — section headers (lock)', () => {
+  const acCases = [
+    'Acceptance Criteria', 'acceptance criteria:', 'Acceptance Criteria :  ', '  Requirements', 'h2. How to test',
+    '## Acceptance Criteria', 'h3.Requirements:', 'Requirements\t:\t', '# how to test',
+  ];
+  for (const header of acCases) {
+    it(`opens an acceptance section on ${JSON.stringify(header)}`, () => {
+      assert.deepStrictEqual(extractRequirements(`${header}\nThe export is a CSV file`), ['The export is a CSV file']);
+    });
+  }
+
+  for (const notHeader of ['Requirements: none yet', 'Acceptance Criteria x', 'Requirements :: ', 'see requirements']) {
+    it(`does not open a section on ${JSON.stringify(notHeader)}`, () => {
+      assert.deepStrictEqual(extractRequirements(`${notHeader}\nThe export is a CSV file`), []);
+    });
+  }
+
+  it('closes numbered-run detection on "Steps to Reproduce" variants', () => {
+    for (const header of ['Steps to Reproduce', 'steps to reproduce:  ', 'h2. Repro steps :', '## How to reproduce']) {
+      assert.deepStrictEqual(extractRequirements(`${header}\n1. open\n2. click`), [], header);
+    }
+  });
+
+  it('agrees with the original header patterns on seeded random header lines', () => {
+    const random = seededRandom(81202026);
+    const pieces = [' ', ' ', '\t', ':', ':', '\u00a0', 'x'];
+    const prefixes = ['acceptance criteria', 'Requirements', 'how to test', '## requirements', 'h2. how to test', 'steps to reproduce', 'Repro steps', '# how to reproduce'];
+    for (let i = 0; i < 5000; i++) {
+      const header = randomLine(random, pieces, prefixes);
+      const opensAc = ORIGINAL.acHeader.test(header);
+      const opensNonAc = ORIGINAL.nonAcHeader.test(header);
+      assert.deepStrictEqual(
+        extractRequirements(`${header}\nThe export is a CSV file`),
+        opensAc ? ['The export is a CSV file'] : [],
+        `acceptance header ${JSON.stringify(header)}`,
+      );
+      // Under a repro-steps header the numbered list is skipped; anywhere else it is read.
+      const numberedItems = opensNonAc ? [] : ['open', 'click'];
+      assert.deepStrictEqual(
+        extractRequirements(`${header}\n1. open\n2. click`),
+        numberedItems,
+        `numbered run under ${JSON.stringify(header)}`,
+      );
+    }
+  });
+});
+
+describe('extractRequirements — long whitespace runs', () => {
+  // Ticket text is author-controlled and can hold one very long line. Each shape
+  // below once made a pattern retry every split of the run (time grew with the
+  // square of its length); 64k characters must now take a few milliseconds.
+  const RUN = 64_000;
+  const LIMIT_MS = 200;
+  const shapes = {
+    'bullet then spaces': '- ' + ' '.repeat(RUN) + 'x',
+    'bullet then tabs': '-' + '\t'.repeat(RUN) + 'x',
+    'numbered item then spaces': '1. ' + ' '.repeat(RUN) + 'x',
+    'acceptance header then spaces': 'acceptance criteria' + ' '.repeat(RUN) + 'x',
+    'steps-to-reproduce header then spaces': 'steps to reproduce' + ' '.repeat(RUN) + 'x',
+    'bullet then no-break spaces': '- ' + '\u00A0'.repeat(RUN) + 'x',
+    'bullet then mixed blanks': '• ' + ' \t\u3000'.repeat(RUN / 3) + 'x',
+    'indented bullet': ' '.repeat(RUN) + '-' + ' '.repeat(RUN) + 'x',
+    'long item number then spaces': '1'.repeat(RUN) + '.' + ' '.repeat(RUN) + 'x',
+    'hashed header with spaces on both sides': '#' + ' '.repeat(RUN) + 'requirements' + ' '.repeat(RUN) + 'x',
+  };
+  for (const [name, text] of Object.entries(shapes)) {
+    it(`reads a ${RUN}-character ${name} line in under ${LIMIT_MS} ms`, () => {
+      const started = performance.now();
+      assert.deepStrictEqual(extractRequirements(text), []);
+      const elapsed = performance.now() - started;
+      assert.ok(elapsed < LIMIT_MS, `took ${elapsed.toFixed(0)} ms`);
+    });
+  }
+});

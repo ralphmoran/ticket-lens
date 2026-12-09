@@ -7,13 +7,18 @@
  */
 
 const RE_GWT           = /^\s*(given|when|then)\s+(.+)/i;
-const RE_MUST_ITEM     = /^\s*[-*•]\s+((?:must|should|shall|ensure|verify)\b.+|.+(?:must|should|shall|ensure|verify).+)/i;
-const RE_NUM_MUST      = /^\s*\d+[.)]\s+((?:must|should|shall|ensure|verify)\b.+|.+(?:must|should|shall|ensure|verify).+)/i;
+// `\s+(?=\S)` must take the whole whitespace run after the marker. A plain `\s+`
+// there overlaps the `.+` that follows, so a long run with no modal word was
+// retried at every split: time grew with its square.
+const RE_MUST_ITEM     = /^\s*[-*•]\s+(?=\S)((?:must|should|shall|ensure|verify)\b.+|.+(?:must|should|shall|ensure|verify).+)/i;
+const RE_NUM_MUST      = /^\s*\d+[.)]\s+(?=\S)((?:must|should|shall|ensure|verify)\b.+|.+(?:must|should|shall|ensure|verify).+)/i;
 // Matches "Acceptance Criteria" plus the two real-world Jira Server/DC section headers
 // (backlog #43) that carry the same content without that literal phrase: "Requirements"
 // and "How to test". A nested subheading (e.g. "h3. Validation range") does NOT match
 // this and still exits the section — known limitation, filed as a follow-up.
-const RE_AC_HEADER     = /^\s*(?:#+\s*|h[1-6]\.\s*)?(?:acceptance criteria|requirements|how to test)\s*:?\s*$/i;
+// The tail `\s*(?::\s*)?$` accepts the same lines as `\s*:?\s*$` without two
+// adjacent whitespace runs to split a long trailing run between (same for RE_NON_AC_HEADER).
+const RE_AC_HEADER     = /^\s*(?:#+\s*|h[1-6]\.\s*)?(?:acceptance criteria|requirements|how to test)\s*(?::\s*)?$/i;
 // Wiki-only (h1.-h6.) for section-exit detection — backlog #43: a leading markdown "#"
 // is indistinguishable from Jira Server/DC's "#" numbered-list marker (e.g. "# Run the
 // test suite."), so including it here closed real AC/how-to-test sections on their own
@@ -30,7 +35,7 @@ const RE_NUM_MARKER    = /^\s*(\d+)[.)]/;
 const RE_INLINE_MARKER = /(?:^|(?<=[\s:;,]))(\d+)[.)]\s+/g;
 // Headings that introduce a numbered list which is NOT acceptance criteria (e.g. bug
 // repro steps) — a plain numbered list under one of these must never be extracted.
-const RE_NON_AC_HEADER = /^\s*(?:#+\s*|h[1-6]\.\s*)?(?:steps to reproduce|repro(?:duction)? steps|how to reproduce)\s*:?\s*$/i;
+const RE_NON_AC_HEADER = /^\s*(?:#+\s*|h[1-6]\.\s*)?(?:steps to reproduce|repro(?:duction)? steps|how to reproduce)\s*(?::\s*)?$/i;
 
 // True if numbers is a run starting at 1 with no gaps or repeats (1,2,3,...).
 // Shared by findValidNumberedRuns and splitInlineNumbered as the one signal both
