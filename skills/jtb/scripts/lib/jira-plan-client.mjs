@@ -14,8 +14,8 @@
  */
 
 import { resolveRequest, send, isCustomField } from './jira-parent-client.mjs';
+import { SPRINT_SCHEMA } from './jira-sprint.mjs';
 
-const SPRINT_SCHEMA = 'com.pyxis.greenhopper.jira:gh-sprint';
 // The Team field reports one custom key on Jira Cloud today and another in Atlassian's docs.
 const TEAM_SCHEMAS = new Set([
   'com.atlassian.jira.plugin.system.customfieldtypes:atlassian-team',

@@ -8,6 +8,7 @@ import { adfToText, textToAdf, appendNodesToAdf } from './adf-converter.mjs';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { cleanTicketFields } from './ticket-clean.mjs';
 import { parseTimeTracking } from './time-tracking.mjs';
+import { parseSprint } from './jira-sprint.mjs';
 
 function toText(value) {
   if (value == null) return null;
@@ -21,24 +22,6 @@ function toText(value) {
  */
 export function escapeJql(s) {
   return s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-}
-
-/**
- * Extracts the active sprint name from customfield_10020.
- * Cloud v3: array of sprint objects — prefers active, falls back to last.
- * Server v2: serialized Java string — extracts via name= regex.
- */
-function parseSprint(value) {
-  if (!value) return null;
-  if (Array.isArray(value)) {
-    const sprint = value.find(s => s.state === 'active') ?? value[value.length - 1];
-    return sprint?.name ?? null;
-  }
-  if (typeof value === 'string') {
-    const m = value.match(/name=([^,\]]+)/);
-    return m ? m[1].trim() : null;
-  }
-  return null;
 }
 
 /**
@@ -85,7 +68,7 @@ export function normalizeTicket(raw) {
     created: f.created ?? null,
     updated: f.updated ?? null,
     statusChangedAt,
-    sprint: parseSprint(f.customfield_10020),
+    sprint: parseSprint(f, raw.schema),
     ...timeTrackingEntry(f),
     labels: f.labels ?? [],
     components: (f.components ?? []).map(c => c.name),
@@ -387,7 +370,7 @@ export async function fetchProjects(opts = {}) {
 // candidate search, which also wants `description`) can extend it instead of
 // duplicating the list — the default stays identical for every caller that
 // doesn't pass an override.
-export const DEFAULT_SEARCH_FIELDS = 'summary,status,assignee,priority,issuetype,comment,updated,statuscategorychangedate,created,customfield_10020,labels';
+export const DEFAULT_SEARCH_FIELDS = 'summary,status,assignee,priority,issuetype,comment,updated,statuscategorychangedate,created,labels';
 
 export async function searchTickets(jql, opts = {}) {
   const { env = process.env, fetcher = globalThis.fetch, lookup = defaultLookupFor(fetcher), maxResults = 50, apiVersion = 2, timeoutMs = 10_000, expandChangelog = false, allowPrivateIp = false, fields = DEFAULT_SEARCH_FIELDS } = opts;
@@ -849,7 +832,9 @@ export async function fetchTicket(ticketKey, opts = {}) {
   // `fields` (e.g. 'issuelinks') asks Jira for only those fields; a ticket read that way
   // lacks the rest, and so do any linked tickets fetched at depth > 0.
   const query = new URLSearchParams();
-  if (expandChangelog) query.set('expand', 'changelog');
+  // `schema` says which custom field is the Sprint one; only the main ticket shows it.
+  const expand = [expandChangelog && 'changelog', !fields && _currentDepth === 0 && 'schema'].filter(Boolean).join(',');
+  if (expand) query.set('expand', expand);
   if (fields) query.set('fields', fields);
   const queryString = query.toString();
   const url = `${baseUrl}/rest/api/${apiVersion}/issue/${encodeURIComponent(ticketKey)}${queryString ? `?${queryString}` : ''}`;
