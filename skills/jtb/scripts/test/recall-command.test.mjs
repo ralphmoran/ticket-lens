@@ -253,7 +253,7 @@ describe('runRecall — explicit team targeting via the active profile\'s recall
     const deps = baseDeps({
       readCliTokenFn: () => 'tl_key',
       pullNotesFn: (opts) => { capturedGroupId = opts.groupId; return Promise.resolve({ ok: true, count: 0 }); },
-      resolveProfileFn: () => ({ name: 'advent' }),
+      resolveProfileFn: () => ({ name: 'work' }),
       loadProfileRecallTeamIdFn: () => 1,
     });
     await runRecall(['PROD-1'], deps);
@@ -265,7 +265,7 @@ describe('runRecall — explicit team targeting via the active profile\'s recall
     const deps = baseDeps({
       readCliTokenFn: () => 'tl_key',
       pullNotesFn: (opts) => { capturedGroupId = opts.groupId; return Promise.resolve({ ok: true, count: 0 }); },
-      resolveProfileFn: () => ({ name: 'advent' }),
+      resolveProfileFn: () => ({ name: 'work' }),
       loadProfileRecallTeamIdFn: () => null,
     });
     await runRecall(['PROD-1'], deps);

@@ -212,13 +212,13 @@ describe('runTicketComment — connection resolution', () => {
   test('an ambiguous-prefix warning from the resolver is surfaced to the stream, not swallowed', async () => {
     const deps = baseDeps({
       resolveConnectionFn: (ticketKey, opts) => {
-        opts.onWarning('Prefix "PROJ" matches multiple profiles: corenexus, advent. Using corenexus. Use --profile=NAME to override.');
+        opts.onWarning('Prefix "PROJ" matches multiple profiles: corenexus, work. Using corenexus. Use --profile=NAME to override.');
         return { baseUrl: 'https://jira.example.com' };
       },
     });
     const result = await runTicketComment(['PROJ-1', '--body=hi'], deps);
     assert.equal(result.ok, true);
-    assert.match(deps.stream.lines.join(''), /Prefix "PROJ" matches multiple profiles: corenexus, advent/);
+    assert.match(deps.stream.lines.join(''), /Prefix "PROJ" matches multiple profiles: corenexus, work/);
   });
 
   test('passes cwd to the connection resolver, so folder-based profile matching applies to ticket-write commands too', async () => {
@@ -845,7 +845,7 @@ describe('runTicketAssign — assign to another developer (ROADMAP 61)', () => {
 describe('runTicketAssign — assign to another developer on Server/DC (ROADMAP 65)', () => {
   function serverDcDeps(overrides = {}) {
     return baseDeps({
-      resolveConnectionFn: () => ({ baseUrl: 'https://jira.advent.example.com', auth: 'pat', profileName: 'advent' }),
+      resolveConnectionFn: () => ({ baseUrl: 'https://jira.work.example.com', auth: 'pat', profileName: 'work' }),
       resolveAdapterFn: () => fakeAdapter({
         searchAssignableUsers: async () => [{ accountId: null, name: 'jdoe', displayName: 'John Doe' }],
       }),
@@ -2020,23 +2020,23 @@ describe('runTicketCreate — profile/project mismatch safety net', () => {
     let created = false;
     const deps = baseDeps({
       resolveConnectionFn: () => ({ baseUrl: 'https://corenexus.atlassian.net', profileName: 'corenexus' }),
-      resolveAdapterFn: () => fakeAdapter({ createTicket: async () => { created = true; return { key: 'ADV-1' }; } }),
-      findProfilesByPrefixFn: (prefix) => (prefix === 'ADV' ? ['advent'] : []),
+      resolveAdapterFn: () => fakeAdapter({ createTicket: async () => { created = true; return { key: 'WRK-1' }; } }),
+      findProfilesByPrefixFn: (prefix) => (prefix === 'WRK' ? ['work'] : []),
     });
-    const result = await runTicketCreate(['--project=ADV', '--type=Task', '--summary=New'], deps);
+    const result = await runTicketCreate(['--project=WRK', '--type=Task', '--summary=New'], deps);
     assert.equal(result.ok, false);
     assert.equal(created, false, 'must refuse before ever calling createTicket against the wrong tracker');
-    assert.match(deps.stream.lines.join(''), /--profile=advent/);
+    assert.match(deps.stream.lines.join(''), /--profile=work/);
   });
 
   test('proceeds when the resolved profile does own the project prefix', async () => {
     let created = false;
     const deps = baseDeps({
-      resolveConnectionFn: () => ({ baseUrl: 'https://advent.atlassian.net', profileName: 'advent' }),
-      resolveAdapterFn: () => fakeAdapter({ createTicket: async () => { created = true; return { key: 'ADV-1' }; } }),
-      findProfilesByPrefixFn: (prefix) => (prefix === 'ADV' ? ['advent'] : []),
+      resolveConnectionFn: () => ({ baseUrl: 'https://work.atlassian.net', profileName: 'work' }),
+      resolveAdapterFn: () => fakeAdapter({ createTicket: async () => { created = true; return { key: 'WRK-1' }; } }),
+      findProfilesByPrefixFn: (prefix) => (prefix === 'WRK' ? ['work'] : []),
     });
-    const result = await runTicketCreate(['--project=ADV', '--type=Task', '--summary=New'], deps);
+    const result = await runTicketCreate(['--project=WRK', '--type=Task', '--summary=New'], deps);
     assert.equal(result.ok, true);
     assert.equal(created, true);
   });
@@ -2060,10 +2060,10 @@ describe('runTicketCreate — profile/project mismatch safety net', () => {
         assert.equal(opts.profileName, 'corenexus');
         return { baseUrl: 'https://corenexus.atlassian.net', profileName: 'corenexus' };
       },
-      resolveAdapterFn: () => fakeAdapter({ createTicket: async () => { created = true; return { key: 'ADV-1' }; } }),
-      findProfilesByPrefixFn: (prefix) => (prefix === 'ADV' ? ['advent'] : []),
+      resolveAdapterFn: () => fakeAdapter({ createTicket: async () => { created = true; return { key: 'WRK-1' }; } }),
+      findProfilesByPrefixFn: (prefix) => (prefix === 'WRK' ? ['work'] : []),
     });
-    const result = await runTicketCreate(['--project=ADV', '--type=Task', '--summary=New', '--profile=corenexus'], deps);
+    const result = await runTicketCreate(['--project=WRK', '--type=Task', '--summary=New', '--profile=corenexus'], deps);
     assert.equal(result.ok, true);
     assert.equal(created, true);
   });

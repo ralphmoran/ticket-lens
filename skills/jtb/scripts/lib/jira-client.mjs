@@ -746,7 +746,7 @@ export async function fetchIssueTypes(projectKey, opts = {}) {
  * only to enrich an `update` failure message with real, current options,
  * never as a client-side pre-validation step (same design choice as
  * fetchIssueTypes' own doc comment). Confirmed live against a Cloud
- * instance (corenexus) and a Server/DC instance (advent) that a project's
+ * instance (corenexus) and a Server/DC instance that a project's
  * priority list lives on this per-issuetype field-metadata sub-resource —
  * there is no separate global-priority-list call this codebase already
  * makes. Same v2/v3 envelope split as fetchIssueTypes' own top-level list
@@ -755,7 +755,7 @@ export async function fetchIssueTypes(projectKey, opts = {}) {
  * version of this function assumed the two were identical here — an
  * artifact of an exploratory probe script that used a `??` fallback
  * across both keys, which happened to mask the real difference. Caught
- * live against advent (v2): a real Bug-type priority list came back
+ * live against a Server/DC instance (v2): a real Bug-type priority list came back
  * empty under `fields`, present under `values`.
  */
 export async function fetchProjectPriorities(projectKey, issueTypeId, opts = {}) {

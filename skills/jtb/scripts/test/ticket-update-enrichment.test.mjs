@@ -16,7 +16,7 @@ describe('detectPriorityError', () => {
     assert.equal(detectPriorityError(err), true);
   });
 
-  test('matches the real error shape observed live against corenexus (Cloud) and advent (Server/DC), 2026-09-24', () => {
+  test('matches the real error shape observed live against corenexus (Cloud) and a Server/DC instance, 2026-09-24', () => {
     const err = Object.assign(new Error('x'), {
       status: 400,
       details: { errorMessages: [], errors: { priority: 'Specify the Priority (name) in the string format' } },

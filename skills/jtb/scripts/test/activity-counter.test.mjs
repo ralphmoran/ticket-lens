@@ -73,11 +73,11 @@ describe('incrementTriageRun', () => {
   });
 
   it('L-6a regression: a different profile\'s triage_run_count is tracked independently', () => {
-    incrementTriageRun(tmpDir, 'advent');
-    incrementTriageRun(tmpDir, 'advent');
+    incrementTriageRun(tmpDir, 'work');
+    incrementTriageRun(tmpDir, 'work');
     incrementTriageRun(tmpDir, 'corenexus');
     const data = JSON.parse(fs.readFileSync(path.join(tmpDir, 'activity.json'), 'utf8'));
-    assert.equal(data.byProfile.advent.triage_run_count, 2);
+    assert.equal(data.byProfile.work.triage_run_count, 2);
     assert.equal(data.byProfile.corenexus.triage_run_count, 1);
   });
 });
@@ -144,21 +144,21 @@ describe('readAndResetActivity', () => {
   });
 
   it('L-6a regression: resetting profile A\'s counters after its push must not touch profile B\'s pending counts', () => {
-    incrementTriageRun(tmpDir, 'advent');
-    incrementFetch(tmpDir, 'advent');
+    incrementTriageRun(tmpDir, 'work');
+    incrementFetch(tmpDir, 'work');
     incrementTriageRun(tmpDir, 'corenexus');
     incrementTriageRun(tmpDir, 'corenexus');
 
-    const adventResult = readAndResetActivity(tmpDir, 'advent');
-    assert.equal(adventResult.triage_run_count, 1);
-    assert.equal(adventResult.fetch_count, 1);
+    const workResult = readAndResetActivity(tmpDir, 'work');
+    assert.equal(workResult.triage_run_count, 1);
+    assert.equal(workResult.fetch_count, 1);
 
-    // corenexus's counts must still be there, untouched by advent's push/reset —
+    // corenexus's counts must still be there, untouched by work's push/reset —
     // this is the exact misattribution L-6 flagged: a global counter reset by
     // any push would have silently zeroed corenexus's pending runs too.
     const data = JSON.parse(fs.readFileSync(path.join(tmpDir, 'activity.json'), 'utf8'));
     assert.equal(data.byProfile.corenexus.triage_run_count, 2);
-    assert.equal(data.byProfile.advent, undefined);
+    assert.equal(data.byProfile.work, undefined);
 
     const corenexusResult = readAndResetActivity(tmpDir, 'corenexus');
     assert.equal(corenexusResult.triage_run_count, 2);

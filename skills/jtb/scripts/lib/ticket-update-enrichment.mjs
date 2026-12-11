@@ -13,7 +13,7 @@ import { SINGLE_PROJECT_TTL_MS, isFresh, mergeProjectPriorities } from './ticket
  * the only case this enrichment applies to. Jira surfaces this via its
  * own real `err.details.errors.priority` key, confirmed by direct
  * observation against a live Cloud instance (corenexus) and a live
- * Server/DC instance (advent) on 2026-09-24. Anything else (rate limits,
+ * Server/DC instance on 2026-09-24. Anything else (rate limits,
  * network errors, generic 4xx/5xx, a title/description/label failure)
  * returns false — enrichment never applies there.
  */

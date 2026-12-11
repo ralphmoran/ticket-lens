@@ -21,17 +21,17 @@ describe('runProfilesSetTeam', () => {
     configDir = mkdtempSync(join(tmpdir(), 'ticketlens-set-team-'));
     writeFileSync(join(configDir, 'profiles.json'), JSON.stringify({
       profiles: {
-        advent: {
-          baseUrl: 'https://jira.adventresources.com',
+        work: {
+          baseUrl: 'https://jira.work.example.com',
           auth: 'basic',
           email: 'ralphm',
-          ticketPrefixes: ['ADV', 'ASAP'],
+          ticketPrefixes: ['WRK', 'PROJ'],
         },
       },
-      default: 'advent',
+      default: 'work',
     }, null, 2), { mode: 0o600 });
     writeFileSync(join(configDir, 'credentials.json'), JSON.stringify({
-      advent: { apiToken: 'existing-token' },
+      work: { apiToken: 'existing-token' },
     }, null, 2), { mode: 0o600 });
   });
 
@@ -50,54 +50,54 @@ describe('runProfilesSetTeam', () => {
 
   it('errors clearly when there are no synced teams at all', async () => {
     const stream = fakeStream();
-    await runProfilesSetTeam('advent', "Team Manager's Team", { configDir, stream });
+    await runProfilesSetTeam('work', "Team Manager's Team", { configDir, stream });
 
     assert.match(stream.text, /No synced teams found/);
     assert.match(stream.text, /ticketlens sync/);
     assert.equal(process.exitCode, 1);
     process.exitCode = 0;
-    assert.equal(loadProfileRecallTeamId('advent', configDir), null);
+    assert.equal(loadProfileRecallTeamId('work', configDir), null);
   });
 
   it('resolves an exact team name to its id and stores it in credentials.json', async () => {
     saveTeams([{ id: 1, name: "Team Manager's Team", role: 'member' }, { id: 11, name: "Rafael's Team", role: 'owner' }], configDir);
     const stream = fakeStream();
 
-    await runProfilesSetTeam('advent', "Team Manager's Team", { configDir, stream });
+    await runProfilesSetTeam('work', "Team Manager's Team", { configDir, stream });
 
-    assert.equal(loadProfileRecallTeamId('advent', configDir), 1);
+    assert.equal(loadProfileRecallTeamId('work', configDir), 1);
     assert.match(stream.text, /✔/);
     assert.match(stream.text, /Team Manager's Team/);
   });
 
   it('preserves the existing apiToken when setting recallTeamId', async () => {
     saveTeams([{ id: 1, name: "Team Manager's Team", role: 'member' }], configDir);
-    await runProfilesSetTeam('advent', "Team Manager's Team", { configDir, stream: fakeStream() });
+    await runProfilesSetTeam('work', "Team Manager's Team", { configDir, stream: fakeStream() });
 
     const creds = JSON.parse(readFileSync(join(configDir, 'credentials.json'), 'utf8'));
-    assert.equal(creds.advent.apiToken, 'existing-token');
-    assert.equal(creds.advent.recallTeamId, 1);
+    assert.equal(creds.work.apiToken, 'existing-token');
+    assert.equal(creds.work.recallTeamId, 1);
   });
 
   it('a name with no exact match errors and suggests the closest synced team, without writing anything', async () => {
     saveTeams([{ id: 1, name: "Team Manager's Team", role: 'member' }], configDir);
     const stream = fakeStream();
 
-    await runProfilesSetTeam('advent', "Team Managers Team", { configDir, stream });
+    await runProfilesSetTeam('work', "Team Managers Team", { configDir, stream });
 
     assert.match(stream.text, /isn't one of your synced teams/);
     assert.match(stream.text, /Did you mean/);
     assert.match(stream.text, /Team Manager's Team/);
     assert.equal(process.exitCode, 1);
     process.exitCode = 0;
-    assert.equal(loadProfileRecallTeamId('advent', configDir), null);
+    assert.equal(loadProfileRecallTeamId('work', configDir), null);
   });
 
   it('a name with no close match errors without a suggestion', async () => {
     saveTeams([{ id: 1, name: "Team Manager's Team", role: 'member' }], configDir);
     const stream = fakeStream();
 
-    await runProfilesSetTeam('advent', 'Completely Unrelated Name', { configDir, stream });
+    await runProfilesSetTeam('work', 'Completely Unrelated Name', { configDir, stream });
 
     assert.doesNotMatch(stream.text, /Did you mean/);
     assert.equal(process.exitCode, 1);
@@ -108,14 +108,14 @@ describe('runProfilesSetTeam', () => {
     saveTeams([{ id: 1, name: "Team Manager's Team", role: 'member' }, { id: 11, name: "Rafael's Team", role: 'owner' }], configDir);
     const stream = fakeStream({ isTTY: false });
 
-    await runProfilesSetTeam('advent', undefined, { configDir, stream });
+    await runProfilesSetTeam('work', undefined, { configDir, stream });
 
     assert.match(stream.text, /No team specified/);
     assert.match(stream.text, /Team Manager's Team/);
     assert.match(stream.text, /Rafael's Team/);
     assert.equal(process.exitCode, 1);
     process.exitCode = 0;
-    assert.equal(loadProfileRecallTeamId('advent', configDir), null);
+    assert.equal(loadProfileRecallTeamId('work', configDir), null);
   });
 
   it('with no team name and a TTY, shows an interactive picker and stores the selected team', async () => {
@@ -124,10 +124,10 @@ describe('runProfilesSetTeam', () => {
     let capturedItems;
     const promptSelectFn = async (items) => { capturedItems = items; return 1; };
 
-    await runProfilesSetTeam('advent', undefined, { configDir, stream, promptSelectFn });
+    await runProfilesSetTeam('work', undefined, { configDir, stream, promptSelectFn });
 
     assert.equal(capturedItems.length, 2);
-    assert.equal(loadProfileRecallTeamId('advent', configDir), 11);
+    assert.equal(loadProfileRecallTeamId('work', configDir), 11);
     assert.match(stream.text, /Rafael's Team/);
   });
 
@@ -136,10 +136,10 @@ describe('runProfilesSetTeam', () => {
     const stream = fakeStream({ isTTY: true });
     const promptSelectFn = async () => null;
 
-    await runProfilesSetTeam('advent', undefined, { configDir, stream, promptSelectFn });
+    await runProfilesSetTeam('work', undefined, { configDir, stream, promptSelectFn });
 
     assert.match(stream.text, /Cancelled/);
-    assert.equal(loadProfileRecallTeamId('advent', configDir), null);
+    assert.equal(loadProfileRecallTeamId('work', configDir), null);
     assert.notEqual(process.exitCode, 1);
   });
 });
