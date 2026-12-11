@@ -16,7 +16,8 @@ import { extractRequirements } from './requirement-extractor.mjs';
 import { findLinkedCommits } from './commit-linker.mjs';
 import { readCliToken } from './cli-auth.mjs';
 import { apiBase } from './api-utils.mjs';
-import { DEFAULT_CONFIG_DIR } from './config.mjs';
+import { DEFAULT_CONFIG_DIR, escapeLeadingHeading } from './config.mjs';
+import { singleLine, errorText } from './ticket-brief-fields.mjs';
 import { createStyler } from './ansi.mjs';
 import { STATUS_ICON, statusColor, coverageColor } from './compliance-checker.mjs';
 
@@ -24,6 +25,11 @@ const ROLES_PATH = '/v1/ai-provider-roles';
 const CONSENSUS_PATH = '/v1/consensus';
 const ROLES_TIMEOUT_MS = 10_000;
 const CONSENSUS_TIMEOUT_MS = 90_000; // two AI rounds across N providers — real work, not a quick API call
+// Above errorText's default: a block reason lists every secret the scan found.
+const MAX_REPLY_NOTE = 500;
+
+// A title can open a report line, where markdown would read `#` as a heading.
+const agentName = (title) => escapeLeadingHeading(singleLine(title));
 
 /** Interactive y/N cost-confirmation gate — same non-interactive fallback shape as confirmDestructive. */
 async function confirmCost(providerCount, { stream = process.stderr, stdin = process.stdin } = {}) {
@@ -62,13 +68,13 @@ function formatConsensusReport({ ticketKey, results, perAgent, disagreedCount, s
     '',
     `  Consensus Compliance Check — ${s.brand(s.bold(ticketKey))}`,
     `  ${s.dim('─'.repeat(50))}`,
-    `  ${s.dim(`${perAgent.length} agents: ${perAgent.map(a => a.title).join(', ')}`)}`,
+    `  ${s.dim(`${perAgent.length} agents: ${perAgent.map(a => agentName(a.title)).join(', ')}`)}`,
     '',
   ];
 
   for (const { requirement, status } of results) {
     const icon = statusColor(status, s)(STATUS_ICON[status] ?? '?');
-    lines.push(`  ${icon} ${requirement}`);
+    lines.push(`  ${icon} ${singleLine(requirement)}`);
   }
 
   lines.push('');
@@ -76,13 +82,17 @@ function formatConsensusReport({ ticketKey, results, perAgent, disagreedCount, s
   const coveragePercent = Math.round(((found + results.filter(r => r.status === 'PARTIAL').length * 0.5) / results.length) * 100);
   lines.push(`  Coverage: ${coverageColor(coveragePercent, s)(`${coveragePercent}%`)}  (${found}/${results.length} requirements found)`);
   if (disagreedCount > 0) {
-    lines.push(`  ${s.dim(`${disagreedCount} requirement(s) needed a refinement round (agents initially disagreed).`)}`);
+    lines.push(`  ${s.dim(`${singleLine(disagreedCount)} requirement(s) needed a refinement round (agents initially disagreed).`)}`);
   }
   lines.push('');
   lines.push(`  ${s.bold('Per-agent breakdown:')}`);
   for (const { title, verdicts, round1Verdicts } of perAgent) {
-    const parts = verdicts.map((v, i) => (round1Verdicts[i] !== v ? `${round1Verdicts[i]}→${v}` : v));
-    lines.push(`  ${s.dim(title)}: ${parts.join(', ')}`);
+    const parts = verdicts.map((verdict, i) => {
+      const now = singleLine(verdict);
+      const before = singleLine(round1Verdicts[i]);
+      return before !== now ? `${before}→${now}` : now;
+    });
+    lines.push(`  ${s.dim(agentName(title))}: ${parts.join(', ')}`);
   }
   lines.push('');
 
@@ -150,13 +160,15 @@ export async function runConsensusCheck({
     stream.write('  ✖ No consensus role configured. Set one up in Console > Admin > AI Providers.\n');
     return null;
   }
-  if (consensusRole.providers.length < 2) {
-    stream.write(`  ✖ Your consensus role needs at least 2 providers — currently has ${consensusRole.providers.length}. Add more in Console > Admin > AI Roles.\n`);
+  // Counted here, never read off the reply: only a real list has a number to print.
+  const providerCount = Array.isArray(consensusRole.providers) ? consensusRole.providers.length : 0;
+  if (providerCount < 2) {
+    stream.write(`  ✖ Your consensus role needs at least 2 providers — currently has ${providerCount}. Add more in Console > Admin > AI Roles.\n`);
     return null;
   }
 
   if (!forceYes) {
-    const proceed = await confirmCostFn(consensusRole.providers.length, { stream, stdin });
+    const proceed = await confirmCostFn(providerCount, { stream, stdin });
     if (!proceed) {
       stream.write('  Aborted — no request made.\n');
       return null;
@@ -176,12 +188,12 @@ export async function runConsensusCheck({
     const msg = runRes.body?.error
       ?? (runRes.networkError?.name === 'TimeoutError' ? 'Request timed out.' : runRes.networkError?.message)
       ?? `HTTP ${runRes.status}`;
-    stream.write(`  ✖ ${msg}\n`);
+    stream.write(`  ✖ ${errorText(msg, MAX_REPLY_NOTE)}\n`);
     return null;
   }
 
   for (const warning of runRes.body.warnings ?? []) {
-    stream.write(`  Warning: ${warning}\n`);
+    stream.write(`  Warning: ${singleLine(warning, MAX_REPLY_NOTE)}\n`);
   }
 
   const { report, coveragePercent } = formatConsensusReport({
