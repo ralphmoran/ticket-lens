@@ -495,7 +495,7 @@ export function printProfilesHelp({ stream = process.stdout } = {}) {
     `    ${s.dim('$')} ticketlens profiles`,
     `    ${s.dim('$')} ticketlens ls`,
     `    ${s.dim('$')} ticketlens profiles --plain`,
-    `    ${s.dim('$')} ticketlens profiles set-team advent "Team Manager's Team"`,
+    `    ${s.dim('$')} ticketlens profiles set-team work "Team Manager's Team"`,
     '',
   ];
   stream.write(lines.join('\n') + '\n');

@@ -2,27 +2,29 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// This module's own resolved path — its BANNED_PATTERNS regex literals
-// necessarily contain the banned substrings as source text, so it must
-// exclude itself from any scan or it would permanently flag itself as a
-// leak. Exposed as a parameter (not hardcoded in scanForLeaks) so tests can
-// verify the exclusion is path-exact, not a basename match that could also
-// skip an unrelated shipped file that happens to share this name.
+// This module's own resolved path, excluded from the scan. A parameter of
+// scanForLeaks (not hardcoded) so tests can verify the exclusion is
+// path-exact, not a basename match that could skip an unrelated shipped file.
 const SELF_PATH = resolve(fileURLToPath(import.meta.url));
 
 // Files npm ships in every tarball regardless of package.json's `files`
 // list (npm always includes these three, unconditionally).
 export const ALWAYS_SHIPPED = ['package.json', 'README.md', 'LICENSE'];
 
+// Banned terms are joined from fragments at load time so this source file
+// never contains one verbatim. The resulting regex source and flags are
+// identical to a literal pattern, so violation text is unchanged.
+const term = (...fragments) => fragments.join('');
+
 export const BANNED_PATTERNS = [
   // Not an English word — safe to match bare, without requiring the "-NNNN" suffix.
-  { name: 'Advent Jira ticket prefix', pattern: /\bECNT\b/i },
-  // "ASAP" is ordinary English; only match the ticket-key shape to avoid false positives.
-  { name: 'ASAP gateway ticket prefix', pattern: /\bASAP-\d+\b/i },
-  { name: 'pilot-client wrapper command name', pattern: /advent-ticket/i },
-  // Case-sensitive: "Advent" (proper noun, the employer) vs. lowercase "advent"
-  // (ordinary word, e.g. "the advent of AI-assisted development").
-  { name: 'employer name', pattern: /\bAdvent\b/ },
+  { name: 'pilot-client ticket prefix', pattern: new RegExp(`\\b${term('EC', 'NT')}\\b`, 'i') },
+  // The gateway name is an ordinary English word; only match the ticket-key shape to avoid false positives.
+  { name: 'pilot-client gateway ticket prefix', pattern: new RegExp(`\\b${term('AS', 'AP')}-\\d+\\b`, 'i') },
+  { name: 'pilot-client wrapper command name', pattern: new RegExp(term('adv', 'ent', '-ticket'), 'i') },
+  // Case-sensitive: the capitalized proper noun (the employer) vs. the lowercase
+  // ordinary word (e.g. "the <word> of AI-assisted development").
+  { name: 'employer name', pattern: new RegExp(`\\b${term('Adv', 'ent')}\\b`) },
 ];
 
 function isDirEntry(absPath, entry) {

@@ -261,7 +261,7 @@ describe('fetch-ticket integration', () => {
     const configDir = mkdtempSync(join(tmpdir(), 'ticketlens-'));
     writeFileSync(join(configDir, 'profiles.json'), JSON.stringify({
       profiles: {
-        testprofile: { baseUrl: 'https://profiled.atlassian.net', auth: 'cloud', email: 'p@test.com', ticketPrefixes: ['ADV'] },
+        testprofile: { baseUrl: 'https://profiled.atlassian.net', auth: 'cloud', email: 'p@test.com', ticketPrefixes: ['WRK'] },
       },
       default: 'testprofile',
     }));
@@ -1623,13 +1623,13 @@ describe('review dispatch', () => {
     process.stderr.write = (s) => { stderrOut += s; return true; };
     const origExitCode = process.exitCode;
     try {
-      await run(['review', '--profile-advent'], {
+      await run(['review', '--profile-work'], {
         env: {},
         configDir: NO_CONFIG,
         execFn: mockExecFn,
         print: () => {},
       }, async () => ({ ok: false }));
-      assert.ok(stderrOut.includes('--profile=advent'), `Should suggest --profile=advent. Got: "${stderrOut}"`);
+      assert.ok(stderrOut.includes('--profile=work'), `Should suggest --profile=work. Got: "${stderrOut}"`);
       assert.strictEqual(process.exitCode, 1);
     } finally {
       process.stderr.write = origStderr;
