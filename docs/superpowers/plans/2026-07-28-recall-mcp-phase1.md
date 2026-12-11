@@ -120,7 +120,7 @@ None.
 
 - `fetch_ticket` as an MCP tool — the original backlog note mentioned it, this phase doesn't. Recall-only per the acceptance criteria this plan was scoped against.
 - `note_delete` / `note_patch` as MCP tools — not core to "capture in the background," defer.
-- Any change to `skills/jtb/SKILL.md`, the hooks (`recall-nudge-*.mjs`), or `advent-ticket.md` — those already work and this phase is additive, not a replacement. A later phase should update SKILL.md to *prefer* the MCP tool when available, CLI fallback otherwise — not this one.
+- Any change to `skills/jtb/SKILL.md`, the hooks (`recall-nudge-*.mjs`), or the ticket-rules file — those already work and this phase is additive, not a replacement. A later phase should update SKILL.md to *prefer* the MCP tool when available, CLI fallback otherwise — not this one.
 - Streamable HTTP transport — rejected in iteration 9, stdio only.
 - Publishing to npm — Phase 1 plan doesn't include an `8-publish` step; confirm with the user whether this ships as a beta before publishing, same as every other change this session.
 - ~~**Content-based auto-tagging**~~ **Shipped (2026-07-31).** See "Recall content-linked auto-tagging + human-readable timestamps — shipped" section below.
