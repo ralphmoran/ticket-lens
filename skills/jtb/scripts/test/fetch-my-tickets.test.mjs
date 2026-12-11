@@ -73,7 +73,7 @@ function setupConfig() {
         baseUrl: 'https://test.atlassian.net',
         auth: 'cloud',
         email: 'john@example.com',
-        ticketPrefixes: ['ADV'],
+        ticketPrefixes: ['WRK'],
         projectPaths: ['/tmp/my-project'],
       },
     },
@@ -1460,11 +1460,11 @@ describe('triage — per-profile activity counters (L-6)', () => {
     const configDir = mkdtempSync(join(tmpdir(), 'ticketlens-'));
     writeFileSync(join(configDir, 'profiles.json'), JSON.stringify({
       profiles: {
-        advent: {
+        work: {
           baseUrl: 'https://test.atlassian.net',
           auth: 'cloud',
           email: 'john@example.com',
-          ticketPrefixes: ['ADV'],
+          ticketPrefixes: ['WRK'],
         },
         corenexus: {
           baseUrl: 'https://test.atlassian.net',
@@ -1473,10 +1473,10 @@ describe('triage — per-profile activity counters (L-6)', () => {
           ticketPrefixes: ['CNV'],
         },
       },
-      default: 'advent',
+      default: 'work',
     }));
     writeFileSync(join(configDir, 'credentials.json'), JSON.stringify({
-      advent: { apiToken: 'test-token' },
+      work: { apiToken: 'test-token' },
       corenexus: { apiToken: 'test-token' },
     }));
     return configDir;
@@ -1486,13 +1486,13 @@ describe('triage — per-profile activity counters (L-6)', () => {
     const configDir = setupTwoProfileConfig();
     const out = captureOutput();
     try {
-      await run(['triage', '--profile=advent', '--plain', '--static'], {}, mockFetcher, configDir);
+      await run(['triage', '--profile=work', '--plain', '--static'], {}, mockFetcher, configDir);
       await run(['triage', '--profile=corenexus', '--plain', '--static'], {}, mockFetcher, configDir);
-      await run(['triage', '--profile=advent', '--plain', '--static'], {}, mockFetcher, configDir);
+      await run(['triage', '--profile=work', '--plain', '--static'], {}, mockFetcher, configDir);
 
       const activity = JSON.parse(readFileSync(join(configDir, 'activity.json'), 'utf8'));
-      assert.equal(activity.byProfile.advent.triage_run_count, 2, 'advent ran twice');
-      assert.equal(activity.byProfile.corenexus.triage_run_count, 1, 'corenexus ran once, unaffected by advent\'s runs');
+      assert.equal(activity.byProfile.work.triage_run_count, 2, 'work ran twice');
+      assert.equal(activity.byProfile.corenexus.triage_run_count, 1, 'corenexus ran once, unaffected by work\'s runs');
     } finally {
       out.restore();
       rmSync(configDir, { recursive: true, force: true });

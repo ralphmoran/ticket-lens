@@ -40,7 +40,11 @@ describe('SKILL.md — privacy: no pilot-client identifying references', () => {
     // This file ships in every `npm install -g ticketlens` and is copied into
     // users' AI command directories by `update-skill` — a real name here is a
     // distributed privacy leak, not just an internal doc slip.
-    assert.doesNotMatch(SKILL_MD, /advent-ticket/i);
+    // Built from fragments so this file holds no literal copy of the name.
+    const wrapper = new RegExp([['adv', 'ent'].join(''), 'ticket'].join('-'), 'i');
+    // Positive control: a mis-built regex would pass doesNotMatch on any text.
+    assert.match(`see ${wrapper.source.toUpperCase()} here`, wrapper);
+    assert.doesNotMatch(SKILL_MD, wrapper);
   });
 });
 

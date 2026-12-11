@@ -906,7 +906,7 @@ describe('runNoteAdd — explicit team targeting via the active profile\'s recal
     const deps = baseDeps({
       readCliTokenFn: () => 'tl_key',
       pushNoteFn: (note) => { capturedNote = note; return Promise.resolve({ ok: true }); },
-      resolveProfileFn: () => ({ name: 'advent' }),
+      resolveProfileFn: () => ({ name: 'work' }),
       loadProfileRecallTeamIdFn: () => 1,
     });
     await runNoteAdd(['--title=x', '--ticket=PROD-1'], deps);
@@ -918,7 +918,7 @@ describe('runNoteAdd — explicit team targeting via the active profile\'s recal
     const deps = baseDeps({
       readCliTokenFn: () => 'tl_key',
       pushNoteFn: (note) => { capturedNote = note; return Promise.resolve({ ok: true }); },
-      resolveProfileFn: () => ({ name: 'advent' }),
+      resolveProfileFn: () => ({ name: 'work' }),
       loadProfileRecallTeamIdFn: () => null,
     });
     await runNoteAdd(['--title=x', '--ticket=PROD-1'], deps);
@@ -946,13 +946,13 @@ describe('runNoteAdd — explicit team targeting via the active profile\'s recal
       configDir: '/fake/config',
       readCliTokenFn: () => 'tl_key',
       pushNoteFn: () => Promise.resolve({ ok: true }),
-      resolveProfileFn: (ticketKey, opts) => { capturedArgs = { ticketKey, opts }; return { name: 'advent' }; },
+      resolveProfileFn: (ticketKey, opts) => { capturedArgs = { ticketKey, opts }; return { name: 'work' }; },
       loadProfileRecallTeamIdFn: (profileName, configDir) => { capturedTeamIdLookup = { profileName, configDir }; return null; },
     });
     await runNoteAdd(['--title=x', '--ticket=PROD-1'], deps);
     assert.equal(capturedArgs.ticketKey, 'PROD-1');
     assert.equal(capturedArgs.opts.configDir, '/fake/config');
-    assert.equal(capturedTeamIdLookup.profileName, 'advent');
+    assert.equal(capturedTeamIdLookup.profileName, 'work');
     assert.equal(capturedTeamIdLookup.configDir, '/fake/config');
   });
 });

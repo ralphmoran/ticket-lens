@@ -58,8 +58,8 @@ describe('formatTable', () => {
     const result = formatTable(
       ['#', 'Flag', 'Ticket'],
       [
-        ['1', styledFlag, 'ASAP-2745'],
-        ['2', '[AGING]',  'ASAP-2800'],
+        ['1', styledFlag, 'PROJ-2745'],
+        ['2', '[AGING]',  'PROJ-2800'],
       ],
     );
     const lines = result.split('\n');

@@ -1422,7 +1422,7 @@ describe('fetchProjectPriorities', () => {
     assert.deepEqual(result, [{ id: '1', name: 'Highest' }, { id: '3', name: 'Medium' }]);
   });
 
-  it('v2 (Server/DC) reads a genuinely different "values" (paginated-list) envelope — confirmed live against advent; an earlier version wrongly assumed the same "fields" key as v3', async () => {
+  it('v2 (Server/DC) reads a genuinely different "values" (paginated-list) envelope — confirmed live against a Server/DC instance; an earlier version wrongly assumed the same "fields" key as v3', async () => {
     let capturedUrl;
     const fetcher = async (url) => {
       capturedUrl = url;
@@ -1433,8 +1433,8 @@ describe('fetchProjectPriorities', () => {
         }),
       };
     };
-    const result = await fetchProjectPriorities('ADV', '1', { env: ENV, fetcher, apiVersion: 2 });
-    assert.match(capturedUrl, /\/issue\/createmeta\/ADV\/issuetypes\/1/);
+    const result = await fetchProjectPriorities('WRK', '1', { env: ENV, fetcher, apiVersion: 2 });
+    assert.match(capturedUrl, /\/issue\/createmeta\/WRK\/issuetypes\/1/);
     assert.deepEqual(result, [{ id: '1', name: 'Blocker' }]);
   });
 
@@ -1444,7 +1444,7 @@ describe('fetchProjectPriorities', () => {
         fields: [{ fieldId: 'priority', allowedValues: [{ id: '9', name: 'Should not be read on v2' }] }],
       }),
     });
-    const result = await fetchProjectPriorities('ADV', '1', { env: ENV, fetcher, apiVersion: 2 });
+    const result = await fetchProjectPriorities('WRK', '1', { env: ENV, fetcher, apiVersion: 2 });
     assert.deepEqual(result, [], 'v2 must read "values", not silently fall back to "fields"');
   });
 
@@ -1462,7 +1462,7 @@ describe('fetchProjectPriorities', () => {
 
   it('returns an empty array when the priority field is absent from this issue type (v2)', async () => {
     const fetcher = async () => ({ ok: true, status: 200, json: async () => ({ values: [{ fieldId: 'summary' }] }) });
-    const result = await fetchProjectPriorities('ADV', '1', { env: ENV, fetcher, apiVersion: 2 });
+    const result = await fetchProjectPriorities('WRK', '1', { env: ENV, fetcher, apiVersion: 2 });
     assert.deepEqual(result, []);
   });
 

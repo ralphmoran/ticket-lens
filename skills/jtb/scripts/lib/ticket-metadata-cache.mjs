@@ -39,8 +39,8 @@
  *
  * prioritiesByProject/prioritiesFetchedAt (Backlog #34/ROADMAP 57 follow-up)
  * are per-project like issueTypesByProject, not global — confirmed live
- * against both a Cloud instance (corenexus) and a Server/DC instance
- * (advent) that priority schemes are project-scoped, not instance-wide.
+ * against both a Cloud instance (corenexus) and a Server/DC instance that
+ * priority schemes are project-scoped, not instance-wide.
  * Reactive-enrichment-only, same 3-day SINGLE_PROJECT_TTL_MS bar, same
  * design as issue-types: never blocks a write, only enriches the error
  * message after Jira's own 400.

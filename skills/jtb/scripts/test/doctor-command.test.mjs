@@ -105,7 +105,7 @@ describe('runDoctor — checks-only mode', () => {
   it('renders a multi-line hint (one row per profile) as separate indented lines, not one run-on line', async () => {
     const stream = fakeStream();
     const out = fakeStream();
-    const multiLineHint = "corenexus: ok\nadvent: Connection timed out → Check your VPN.\nTeam: Authentication failed → Check your token.";
+    const multiLineHint = "corenexus: ok\nwork: Connection timed out → Check your VPN.\nTeam: Authentication failed → Check your token.";
     const overrides = allOkChecks({
       checkConnectivityFn: async () => ({
         id: 'connectivity', label: 'Tracker connectivity', ok: false,
@@ -114,7 +114,7 @@ describe('runDoctor — checks-only mode', () => {
     });
     await runDoctor([], { stream, out, ...overrides });
     assert.match(out.text, /      corenexus: ok\n/);
-    assert.match(out.text, /      advent: Connection timed out → Check your VPN\.\n/);
+    assert.match(out.text, /      work: Connection timed out → Check your VPN\.\n/);
     assert.match(out.text, /      Team: Authentication failed → Check your token\.\n/);
   });
 
@@ -124,7 +124,7 @@ describe('runDoctor — checks-only mode', () => {
     const testConnectionsFn = async () => ({
       results: [
         { name: 'corenexus', ok: true },
-        { name: 'advent', ok: false, error: 'Connection timed out', hint: 'Check your VPN.' },
+        { name: 'work', ok: false, error: 'Connection timed out', hint: 'Check your VPN.' },
         { name: 'teammanager', ok: false, error: 'Authentication failed', hint: 'Check your token.' },
       ],
       failedCount: 2,
@@ -137,7 +137,7 @@ describe('runDoctor — checks-only mode', () => {
     const start = out.text.indexOf('Tracker connectivity');
     const rows = out.text.slice(start).split('\n').filter(l => l.trim());
     assert.equal(rows[1].trim(), 'corenexus: ok');
-    assert.equal(rows[2].trim(), 'advent: Connection timed out → Check your VPN.');
+    assert.equal(rows[2].trim(), 'work: Connection timed out → Check your VPN.');
     assert.equal(rows[3].trim(), 'teammanager: Authentication failed → Check your token.');
   });
 
@@ -147,7 +147,7 @@ describe('runDoctor — checks-only mode', () => {
     const testConnectionsFn = async () => ({
       results: [
         { name: 'corenexus', ok: true },
-        { name: 'advent', ok: false, error: 'Connection timed out', hint: 'Check your VPN.' },
+        { name: 'work', ok: false, error: 'Connection timed out', hint: 'Check your VPN.' },
       ],
       failedCount: 1,
     });
@@ -158,7 +158,7 @@ describe('runDoctor — checks-only mode', () => {
 
     const parsed = JSON.parse(out.text);
     const connectivity = parsed.checks.find(c => c.id === 'connectivity');
-    assert.equal(connectivity.hint, 'corenexus: ok\nadvent: Connection timed out → Check your VPN.');
+    assert.equal(connectivity.hint, 'corenexus: ok\nwork: Connection timed out → Check your VPN.');
     assert.equal(connectivity.hint.split('\n').length, 2);
   });
 });

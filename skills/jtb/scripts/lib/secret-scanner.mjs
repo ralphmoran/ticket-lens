@@ -199,8 +199,8 @@ const SLASH_PATH_RE = /^[A-Za-z0-9]+(\/[A-Za-z0-9]+)+\/?$/;
 // EDGE_PUNCTUATION_RE's class). The class part reuses the same shape as
 // UNDERSCORE_COMPOUND_RE but allows a bare (non-underscore) class name too
 // — real code has both ("Zend_Http_Client::GET" and "Router::dispatch").
-// Found live: backlog #17's ORIGINAL bug report repro included this exact
-// class+member shape (`Advent_Http_ClientFactory::clientForJson`,
+// Found live: backlog #17's ORIGINAL bug report repro included this
+// class+member shape (`Acme_Http_ClientFactory::clientForJson`,
 // `Zend_Http_Client::GET`), but the first fix only covered the bare class
 // name in isolation — the embedded "::member" broke UNDERSCORE_COMPOUND_RE's
 // match (colons aren't letters/underscores) and no other exemption applied.

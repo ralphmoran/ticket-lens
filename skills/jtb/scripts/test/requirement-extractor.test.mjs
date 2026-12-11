@@ -181,7 +181,7 @@ Implementation detail that is not a requirement
     const text = `
 h2. Requirements
 
-Relay Reserve Profit from the ASAP API through to the dealer server.
+Relay Reserve Profit from the gateway API through to the dealer server.
 
 * {{src/app/Http/Requests/Sale/CreateRequest.php}}, the validation rule.
 
@@ -207,11 +207,11 @@ h2. How to test
     assert.ok(result.some(r => r.includes('Post an out of range value')));
   });
 
-  it('real ASAP-2898 shape: "h2. Requirements" + "h2. How to test", no literal AC header — must not report zero requirements (backlog #43)', () => {
+  it('real PROJ-2898 shape: "h2. Requirements" + "h2. How to test", no literal AC header — must not report zero requirements (backlog #43)', () => {
     const text = `
 h2. Requirements
 
-Relay Reserve Profit from the ASAP API through to the dealer server.
+Relay Reserve Profit from the gateway API through to the dealer server.
 
 * {{src/app/Http/Requests/Sale/CreateRequest.php}}, the validation rule.
 * {{src/app/Http/Requests/Sale/UpdateRequest.php}}, the same rule on the update path.
@@ -234,7 +234,7 @@ Reserve Profit is the dealer reserve profit on a deal.
     const text = `
 h2. Requirements
 
-Relay Reserve Profit from the ASAP API through to the dealer server.
+Relay Reserve Profit from the gateway API through to the dealer server.
 
 h3. Validation range
 

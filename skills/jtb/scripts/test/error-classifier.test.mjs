@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyError } from '../lib/error-classifier.mjs';
 
-const conn = { baseUrl: 'https://jira.advent.com', profileName: 'advent' };
+const conn = { baseUrl: 'https://jira.work.example.com', profileName: 'work' };
 
 describe('classifyError', () => {
   it('classifies ENOTFOUND as DNS failure', () => {
@@ -10,7 +10,7 @@ describe('classifyError', () => {
     err.cause = { code: 'ENOTFOUND' };
     const result = classifyError(err, conn);
     assert.ok(result.message.includes('DNS lookup failed'));
-    assert.ok(result.message.includes('jira.advent.com'));
+    assert.ok(result.message.includes('jira.work.example.com'));
     assert.ok(result.hint.includes('VPN'));
   });
 
@@ -65,7 +65,7 @@ describe('classifyError', () => {
     err.status = 401;
     const result = classifyError(err, conn);
     assert.ok(result.message.includes('Authentication failed'));
-    assert.ok(result.message.includes('advent'));
+    assert.ok(result.message.includes('work'));
     assert.ok(result.hint.includes('credentials'));
   });
 
@@ -151,12 +151,12 @@ describe('classifyError', () => {
   });
 
   it('classifies PRIVATE_IP_BLOCKED with a VPN hint and flags privateIpBlocked', () => {
-    const err = new Error('Hostname jira.advent.com resolves to a blocked address (10.61.20.32) — refusing to connect');
+    const err = new Error('Hostname jira.work.example.com resolves to a blocked address (10.61.20.32) — refusing to connect');
     err.code = 'PRIVATE_IP_BLOCKED';
-    err.blockedHostname = 'jira.advent.com';
+    err.blockedHostname = 'jira.work.example.com';
     err.blockedAddress = '10.61.20.32';
     const result = classifyError(err, conn);
-    assert.ok(result.message.includes('jira.advent.com'), `expected hostname in: ${result.message}`);
+    assert.ok(result.message.includes('jira.work.example.com'), `expected hostname in: ${result.message}`);
     assert.ok(result.message.includes('10.61.20.32'), `expected address in: ${result.message}`);
     assert.ok(result.hint.includes('VPN'), `expected VPN hint in: ${result.hint}`);
     assert.equal(result.privateIpBlocked, true);

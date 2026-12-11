@@ -202,7 +202,7 @@ describe('VALID_STANDUP_FLAG', () => {
   it('accepts --since=yesterday', () => assert.ok(VALID_STANDUP_FLAG.test('--since=yesterday')));
   it('accepts --format=standup', () => assert.ok(VALID_STANDUP_FLAG.test('--format=standup')));
   it('accepts --format=pr', () => assert.ok(VALID_STANDUP_FLAG.test('--format=pr')));
-  it('accepts --profile=advent', () => assert.ok(VALID_STANDUP_FLAG.test('--profile=advent')));
+  it('accepts --profile=work', () => assert.ok(VALID_STANDUP_FLAG.test('--profile=work')));
   it('accepts --plain', () => assert.ok(VALID_STANDUP_FLAG.test('--plain')));
   it('rejects --format=invalid', () => assert.ok(!VALID_STANDUP_FLAG.test('--format=invalid')));
   it('rejects --since-24 (typo with dash)', () => assert.ok(!VALID_STANDUP_FLAG.test('--since-24')));

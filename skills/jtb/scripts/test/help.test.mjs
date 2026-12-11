@@ -264,6 +264,10 @@ describe('printProfilesHelp', () => {
     const out = captureHelp(printProfilesHelp);
     assert.ok(out.includes('--help'), 'must document --help');
   });
+  it('shows the set-team example with the neutral "work" profile name', () => {
+    const out = captureHelp(printProfilesHelp);
+    assert.match(out, /ticketlens profiles set-team work "Team Manager's Team"/);
+  });
 });
 
 describe('printScheduleHelp', () => {

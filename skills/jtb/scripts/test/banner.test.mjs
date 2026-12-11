@@ -13,7 +13,7 @@ function fakeStream({ isTTY = true } = {}) {
 
 const baseConn = {
   baseUrl: 'https://jira.example.com',
-  profileName: 'advent',
+  profileName: 'work',
   email: 'ralph@example.com',
   source: 'profile',
 };
@@ -28,7 +28,7 @@ describe('createSession', () => {
     const out = stream.output();
     assert.ok(out.includes('TicketLens'), 'Should include product name');
     assert.ok(out.includes('v0.'), 'Should include version');
-    assert.ok(out.includes('advent'), 'Should include profile name');
+    assert.ok(out.includes('work'), 'Should include profile name');
     assert.ok(out.includes('jira.example.com'), 'Should include server hostname');
     assert.ok(out.includes('ralph@example.com'), 'Should include user email');
     assert.ok(out.includes('╭'), 'Should include box-drawing top');
@@ -42,7 +42,7 @@ describe('createSession', () => {
     await new Promise(r => setTimeout(r, 100));
     session.connected();
     const out = stream.output();
-    assert.ok(out.includes('Connected to Advent Jira'), 'Should include connected message');
+    assert.ok(out.includes('Connected to Work Jira'), 'Should include connected message');
     assert.ok(out.includes('●'), 'Should include dot indicator');
   });
 
@@ -53,7 +53,7 @@ describe('createSession', () => {
     await new Promise(r => setTimeout(r, 100));
     session.failed();
     const out = stream.output();
-    assert.ok(out.includes('Connection to Advent Jira failed'), 'Should include failed message');
+    assert.ok(out.includes('Connection to Work Jira failed'), 'Should include failed message');
     assert.ok(out.includes('●'), 'Should include dot indicator');
   });
 
@@ -83,7 +83,7 @@ describe('createSession', () => {
     session.connected();
     const out = stream.output();
     assert.ok(out.includes('TicketLens'), 'Should include product name');
-    assert.ok(out.includes('advent'), 'Should include profile');
+    assert.ok(out.includes('work'), 'Should include profile');
     assert.ok(!out.includes('╭'), 'Should NOT include box on non-TTY');
   });
 
@@ -100,7 +100,7 @@ describe('createSession', () => {
   it('exposes jiraLabel via .label property', () => {
     const stream = fakeStream({ isTTY: false });
     const session = createSession(baseConn, { stream });
-    assert.equal(session.label, 'Advent Jira');
+    assert.equal(session.label, 'Work Jira');
   });
 
   it('hides and restores cursor around spinner', async () => {

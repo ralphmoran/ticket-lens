@@ -167,7 +167,7 @@ describe('bin/ticketlens.mjs', () => {
   });
 
   it('profiles set-team with a profile name but no team name reaches the command (no crash) — reports the profile is unknown when none is configured', () => {
-    const result = spawnSync('node', [binPath, 'profiles', 'set-team', 'advent'], {
+    const result = spawnSync('node', [binPath, 'profiles', 'set-team', 'work'], {
       encoding: 'utf8',
       timeout: SPAWN_TIMEOUT_MS,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -175,7 +175,7 @@ describe('bin/ticketlens.mjs', () => {
     });
     assert.equal(result.status, 1, `Expected exit 1, got ${result.status}`);
     assert.ok(
-      result.stderr.includes('No profile named "advent"'),
+      result.stderr.includes('No profile named "work"'),
       `Expected "no profile" message in stderr. Got: ${result.stderr.slice(0, 200)}`
     );
   });

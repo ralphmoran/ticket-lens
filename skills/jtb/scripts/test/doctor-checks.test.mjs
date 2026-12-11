@@ -168,7 +168,7 @@ describe('checkConnectivity', () => {
     const testConnectionsFn = async () => ({
       results: [
         { name: 'corenexus', ok: true },
-        { name: 'advent', ok: false, error: 'Connection timed out', hint: 'Check your VPN.' },
+        { name: 'work', ok: false, error: 'Connection timed out', hint: 'Check your VPN.' },
         { name: "Team Manager's Team", ok: false, error: 'Authentication failed', hint: 'Check your token.' },
       ],
       failedCount: 2,
@@ -177,7 +177,7 @@ describe('checkConnectivity', () => {
     const lines = result.hint.split('\n');
     assert.equal(lines.length, 3);
     assert.equal(lines[0], 'corenexus: ok');
-    assert.equal(lines[1], 'advent: Connection timed out → Check your VPN.');
+    assert.equal(lines[1], 'work: Connection timed out → Check your VPN.');
     assert.equal(lines[2], "Team Manager's Team: Authentication failed → Check your token.");
   });
 

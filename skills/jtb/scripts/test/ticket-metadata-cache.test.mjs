@@ -312,9 +312,9 @@ describe('mergeProjectPriorities', () => {
   });
 
   it('preserves other projects already in the cache', () => {
-    const cached = { prioritiesByProject: { ADV: [{ id: '1', name: 'Blocker' }] }, prioritiesFetchedAt: { ADV: '2026-09-20T00:00:00.000Z' } };
+    const cached = { prioritiesByProject: { WRK: [{ id: '1', name: 'Blocker' }] }, prioritiesFetchedAt: { WRK: '2026-09-20T00:00:00.000Z' } };
     const { prioritiesByProject } = mergeProjectPriorities(cached, 'CNV1', [{ id: '1', name: 'Highest' }]);
-    assert.deepEqual(prioritiesByProject.ADV, [{ id: '1', name: 'Blocker' }]);
+    assert.deepEqual(prioritiesByProject.WRK, [{ id: '1', name: 'Blocker' }]);
     assert.deepEqual(prioritiesByProject.CNV1, [{ id: '1', name: 'Highest' }]);
   });
 
