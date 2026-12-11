@@ -194,10 +194,10 @@ describe('fetch-ticket integration', () => {
     const mockFetch = async () => ({ ok: true, json: async () => cloudFixture });
     const out = captureOutput();
     try {
-      // ECNT is in neither profile's ticketPrefixes → mismatch prompt fires
+      // ACME is in neither profile's ticketPrefixes → mismatch prompt fires
       // non-TTY → returns null → fetch continues with profile1 (default)
-      await run(['ECNT-100', '--depth=0'], {}, mockFetch, configDir);
-      assert.ok(out.stderr.includes('ECNT'), 'mismatch warning should mention the unrecognised prefix');
+      await run(['ACME-100', '--depth=0'], {}, mockFetch, configDir);
+      assert.ok(out.stderr.includes('ACME'), 'mismatch warning should mention the unrecognised prefix');
       assert.ok(out.stderr.includes('profile1') || out.stderr.includes('profile2'),
         'mismatch warning should list available profiles');
     } finally {
@@ -224,7 +224,7 @@ describe('fetch-ticket integration', () => {
     const out = captureOutput();
     try {
       // --profile= is explicit → skip mismatch check entirely
-      await run(['ECNT-100', '--depth=0', '--profile=profile1'], {}, mockFetch, configDir);
+      await run(['ACME-100', '--depth=0', '--profile=profile1'], {}, mockFetch, configDir);
       assert.ok(!out.stderr.includes('not configured in any profile'),
         'no mismatch warning when --profile is explicit');
     } finally {
@@ -248,7 +248,7 @@ describe('fetch-ticket integration', () => {
     const mockFetch = async () => ({ ok: true, json: async () => cloudFixture });
     const out = captureOutput();
     try {
-      await run(['ECNT-100', '--depth=0'], {}, mockFetch, configDir);
+      await run(['ACME-100', '--depth=0'], {}, mockFetch, configDir);
       assert.ok(!out.stderr.includes('not configured in any profile'),
         'no mismatch warning when there is only one profile');
     } finally {

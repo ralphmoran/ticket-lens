@@ -5,6 +5,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeTicket, buildAuthHeader, fetchTicket, fetchCurrentUser, searchTickets, fetchStatuses, fetchProjects, fetchIssueTypes, fetchProjectPriorities, fetchRemoteLinks, parseStatusChangedAt, guardedFetch, validateResolvedHost, validateBaseUrl, isSafeRedirectUrl, defaultLookupFor, postComment, getTransitions, postTransition, assignIssue, fetchAssignableUsers, escapeJql, getIssueLinkTypes, postIssueLink, updateIssue, createIssue, DEFAULT_SEARCH_FIELDS } from '../lib/jira-client.mjs';
 import { buildMediaNode } from '../lib/adf-converter.mjs';
+import { assembleBrief } from '../lib/brief-assembler.mjs';
 import { MAX_LABEL_LENGTH } from '../lib/ticket-brief-fields.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -295,7 +296,7 @@ describe('fetchTicket', () => {
     const linkedKeys = Array.from({ length: 20 }, (_, i) => `T-${i + 1}`);
     const mockFetch = async (url) => {
       callCount++;
-      const key = url.split('/').pop();
+      const key = new URL(url).pathname.split('/').pop();
       if (key === 'ROOT') return { ok: true, json: async () => makeTicket('ROOT', linkedKeys) };
       return { ok: true, json: async () => makeTicket(key, []) };
     };
@@ -372,7 +373,7 @@ describe('fetchTicket', () => {
     };
     const fetched = new Set();
     const mockFetch = async (url) => {
-      const key = url.split('/').pop();
+      const key = new URL(url).pathname.split('/').pop();
       fetched.add(key);
       if (key === 'ROOT') return { ok: true, json: async () => root };
       return { ok: true, json: async () => makeSimple(key) };
@@ -400,7 +401,7 @@ describe('fetchTicket', () => {
     };
     const fetchedKeys = [];
     const mockFetch = async (url) => {
-      const key = url.split('/').pop();
+      const key = new URL(url).pathname.split('/').pop();
       fetchedKeys.push(key);
       if (key === 'ROOT') return { ok: true, json: async () => root };
       return { ok: true, json: async () => ({ key, fields: { summary: key, issuetype: { name: 'Task' }, status: { name: 'Open' }, issuelinks: [] } }) };
@@ -429,7 +430,7 @@ describe('fetchTicket', () => {
     });
     const fetchCounts = {};
     const mockFetch = async (url) => {
-      const key = url.split('/').pop();
+      const key = new URL(url).pathname.split('/').pop();
       fetchCounts[key] = (fetchCounts[key] || 0) + 1;
       if (key === 'ROOT') return { ok: true, json: async () => makeWithLinks('ROOT', ['A-1', 'B-1']) };
       if (key === 'A-1') return { ok: true, json: async () => makeWithLinks('A-1', ['B-1', 'C-1']) };
@@ -557,7 +558,7 @@ describe('searchTickets', () => {
 
   it('LOCK: the default list keeps every field triage already relied on', () => {
     const fields = DEFAULT_SEARCH_FIELDS.split(',');
-    for (const name of ['summary', 'status', 'assignee', 'priority', 'issuetype', 'comment', 'updated', 'statuscategorychangedate', 'created', 'customfield_10020']) {
+    for (const name of ['summary', 'status', 'assignee', 'priority', 'issuetype', 'comment', 'updated', 'statuscategorychangedate', 'created']) {
       assert.ok(fields.includes(name), `default search fields lost "${name}"`);
     }
   });
@@ -1688,7 +1689,7 @@ describe('fetchTicket — expandChangelog opt', () => {
   it('does NOT include expand=changelog by default', async () => {
     let capturedUrl = '';
     await fetchTicket('PROJ-1', { env: ENV, fetcher: makeFetcher(u => { capturedUrl = u; }) });
-    assert.ok(!capturedUrl.includes('expand'), `should not include expand, got: ${capturedUrl}`);
+    assert.ok(!capturedUrl.includes('changelog'), `should not include the changelog, got: ${capturedUrl}`);
   });
 
   it('includes expand=changelog when expandChangelog opt is true', async () => {
@@ -1728,9 +1729,27 @@ describe('fetchTicket — expandChangelog opt', () => {
 });
 
 describe('parseSprint — via normalizeTicket', () => {
+  // What Jira sends beside the fields on `expand=schema`; here the Sprint field is customfield_10020.
+  const SPRINT_AT_10020 = { customfield_10020: { type: 'array', custom: 'com.pyxis.greenhopper.jira:gh-sprint' } };
+
+  it('shows the sprint in the brief of a fetched ticket', async () => {
+    const body = {
+      key: 'T-1',
+      schema: SPRINT_AT_10020,
+      fields: { summary: 'Test', issuetype: { name: 'Task' }, status: { name: 'Open' }, customfield_10020: [{ id: 1, name: 'Sprint 12', state: 'active' }] },
+    };
+    const ticket = await fetchTicket('T-1', {
+      env: { JIRA_BASE_URL: 'https://jira.example.com', JIRA_PAT: 'tok' },
+      depth: 0,
+      fetcher: async () => ({ ok: true, json: async () => body }),
+    });
+    assert.match(assembleBrief(ticket), /\*\*Sprint:\*\* Sprint 12\b/);
+  });
+
   it('extracts sprint name from Cloud v3 array (active sprint)', () => {
     const raw = {
       key: 'T-1',
+      schema: SPRINT_AT_10020,
       fields: {
         summary: 'Test', issuetype: { name: 'Task' }, status: { name: 'Open' },
         customfield_10020: [
@@ -1745,6 +1764,7 @@ describe('parseSprint — via normalizeTicket', () => {
   it('falls back to last sprint when none is active (Cloud v3)', () => {
     const raw = {
       key: 'T-1',
+      schema: SPRINT_AT_10020,
       fields: {
         summary: 'Test', issuetype: { name: 'Task' }, status: { name: 'Done' },
         customfield_10020: [
@@ -1759,6 +1779,7 @@ describe('parseSprint — via normalizeTicket', () => {
   it('extracts sprint name from Jira Server serialised string', () => {
     const raw = {
       key: 'T-1',
+      schema: SPRINT_AT_10020,
       fields: {
         summary: 'Test', issuetype: { name: 'Task' }, status: { name: 'Open' },
         customfield_10020: 'com.atlassian.greenhopper.service.sprint.Sprint@1a2b[id=5,rapidViewId=1,state=ACTIVE,name=Sprint 12,startDate=2026-05-01,endDate=2026-05-14,goal=]',
@@ -1768,17 +1789,17 @@ describe('parseSprint — via normalizeTicket', () => {
   });
 
   it('returns null when customfield_10020 is absent', () => {
-    const raw = { key: 'T-1', fields: { summary: 'Test', issuetype: { name: 'Task' }, status: { name: 'Open' } } };
+    const raw = { key: 'T-1', schema: SPRINT_AT_10020, fields: { summary: 'Test', issuetype: { name: 'Task' }, status: { name: 'Open' } } };
     assert.equal(normalizeTicket(raw).sprint, null);
   });
 
   it('returns null when customfield_10020 is null', () => {
-    const raw = { key: 'T-1', fields: { summary: 'Test', issuetype: { name: 'Task' }, status: { name: 'Open' }, customfield_10020: null } };
+    const raw = { key: 'T-1', schema: SPRINT_AT_10020, fields: { summary: 'Test', issuetype: { name: 'Task' }, status: { name: 'Open' }, customfield_10020: null } };
     assert.equal(normalizeTicket(raw).sprint, null);
   });
 
   it('returns null when Cloud array is empty', () => {
-    const raw = { key: 'T-1', fields: { summary: 'Test', issuetype: { name: 'Task' }, status: { name: 'Open' }, customfield_10020: [] } };
+    const raw = { key: 'T-1', schema: SPRINT_AT_10020, fields: { summary: 'Test', issuetype: { name: 'Task' }, status: { name: 'Open' }, customfield_10020: [] } };
     assert.equal(normalizeTicket(raw).sprint, null);
   });
 });
@@ -2277,6 +2298,7 @@ describe('normalizeTicket — one-line fields cleaned once here (#63)', () => {
   const clean = field => `v ## FORGED-${field}`;
   const raw = {
     key: 'PROJ-1',
+    schema: { customfield_10020: { custom: 'com.pyxis.greenhopper.jira:gh-sprint' } },
     fields: {
       summary: forged('summary'), issuetype: { name: forged('type') }, status: { name: forged('status') },
       priority: { name: forged('priority') }, assignee: { displayName: forged('assignee') }, reporter: { displayName: forged('reporter') },
@@ -2331,12 +2353,12 @@ describe('fetchTicket — fields opt (backlog #65, ROADMAP 86)', () => {
     return url;
   };
 
-  it('LOCK: with no options the request is the bare issue URL (correctness)', async () => {
-    assert.equal(await urlFor(), 'https://jira.example.com/rest/api/2/issue/PROJ-1');
+  it('LOCK: with no options the issue URL asks only for the schema (correctness)', async () => {
+    assert.equal(await urlFor(), 'https://jira.example.com/rest/api/2/issue/PROJ-1?expand=schema');
   });
 
-  it('LOCK: expandChangelog alone still sends exactly ?expand=changelog (correctness)', async () => {
-    assert.equal(await urlFor({ expandChangelog: true }), 'https://jira.example.com/rest/api/2/issue/PROJ-1?expand=changelog');
+  it('LOCK: expandChangelog adds the changelog to the same expand (correctness)', async () => {
+    assert.equal(await urlFor({ expandChangelog: true }), 'https://jira.example.com/rest/api/2/issue/PROJ-1?expand=changelog%2Cschema');
   });
 
   it('LOCK: a response with only issuelinks normalizes without throwing; absent fields stay empty (correctness)', async () => {
@@ -2365,7 +2387,7 @@ describe('fetchTicket — fields opt (backlog #65, ROADMAP 86)', () => {
   });
 
   it('LOCK: an empty fields value sends no fields parameter (correctness)', async () => {
-    assert.equal(await urlFor({ fields: '' }), 'https://jira.example.com/rest/api/2/issue/PROJ-1');
+    assert.equal(await urlFor({ fields: '' }), 'https://jira.example.com/rest/api/2/issue/PROJ-1?expand=schema');
   });
 
   it('RED: a fields value is encoded, so it cannot add query parameters (correctness)', async () => {

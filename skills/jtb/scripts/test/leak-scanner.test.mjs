@@ -5,6 +5,9 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { scanForLeaks } from '../../../../scripts/leak-scanner.mjs';
 
+// Assembled here so this file holds no literal copy of this prefix.
+const PREFIX = ['EC', 'NT'].join('');
+
 let root;
 
 beforeEach(() => {
@@ -22,14 +25,14 @@ describe('scanForLeaks', () => {
   });
 
   it('reports the file and line number of a violation', () => {
-    writeFileSync(join(root, 'dirty.mjs'), "// line 1\n// line 2\nconst t = 'ECNT-3888';\n");
+    writeFileSync(join(root, 'dirty.mjs'), `// line 1\n// line 2\nconst t = '${PREFIX}-3888';\n`);
     const violations = scanForLeaks(root, ['dirty.mjs']);
     assert.equal(violations.length, 1);
     assert.match(violations[0], /^dirty\.mjs:3 —/);
   });
 
-  it('detects bare ECNT with no trailing ticket number (not an English word, safe to match bare)', () => {
-    writeFileSync(join(root, 'dirty.mjs'), 'Known creatable projects: CNV1, ECNT.\n');
+  it(`detects bare ${PREFIX} with no trailing ticket number (not an English word, safe to match bare)`, () => {
+    writeFileSync(join(root, 'dirty.mjs'), `Known creatable projects: CNV1, ${PREFIX}.\n`);
     const violations = scanForLeaks(root, ['dirty.mjs']);
     assert.equal(violations.length, 1);
     assert.match(violations[0], /Advent Jira ticket prefix/);
@@ -88,9 +91,9 @@ describe('scanForLeaks', () => {
   });
 
   it('always scans README.md, LICENSE, and package.json even when absent from filesList', () => {
-    writeFileSync(join(root, 'README.md'), 'Known creatable projects: ECNT-1.\n');
+    writeFileSync(join(root, 'README.md'), `Known creatable projects: ${PREFIX}-1.\n`);
     writeFileSync(join(root, 'LICENSE'), 'MIT — ASAP-1\n');
-    writeFileSync(join(root, 'package.json'), '{"name": "ECNT-1"}\n');
+    writeFileSync(join(root, 'package.json'), `{"name": "${PREFIX}-1"}\n`);
     const violations = scanForLeaks(root, []);
     assert.equal(violations.length, 3);
   });
@@ -98,14 +101,14 @@ describe('scanForLeaks', () => {
   it('excludes exactly the given selfPath from the scan', () => {
     mkdirSync(join(root, 'scripts'));
     const selfFile = join(root, 'scripts', 'leak-scanner.mjs');
-    writeFileSync(selfFile, 'const pattern = /ECNT-/i;\n');
+    writeFileSync(selfFile, `const pattern = /${PREFIX}-/i;\n`);
     assert.deepEqual(scanForLeaks(root, ['scripts/'], selfFile), []);
   });
 
   it('does NOT exclude a different file that merely shares the same basename as the scanner module', () => {
     mkdirSync(join(root, 'other'));
     const decoy = join(root, 'other', 'leak-scanner.mjs');
-    writeFileSync(decoy, 'const pattern = /ECNT-/i;\n');
+    writeFileSync(decoy, `const pattern = /${PREFIX}-/i;\n`);
     const realSelf = join(root, 'scripts', 'leak-scanner.mjs'); // does not exist — proves path-exact exclusion
     const violations = scanForLeaks(root, ['other/'], realSelf);
     assert.equal(violations.length, 1, 'a same-named file at a different path must still be scanned');

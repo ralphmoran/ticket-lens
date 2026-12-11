@@ -288,16 +288,16 @@ describe('run — cache size with profiles', () => {
   it('shows profile name in size output when profiles.json is present', async () => {
     makeProfiles(tmpDir, {
       work:  { ticketPrefixes: ['PROJ'] },
-      advent: { ticketPrefixes: ['ECNT'] },
+      sidekick: { ticketPrefixes: ['OTHER'] },
     });
     makeFile(tmpDir, 'PROJ-1', 'a.png', 'x'.repeat(100));
-    makeFile(tmpDir, 'ECNT-1', 'b.png', 'y'.repeat(200));
+    makeFile(tmpDir, 'OTHER-1', 'b.png', 'y'.repeat(200));
     const out = captureOutput();
     await run(['size'], { configDir: tmpDir, stdout: out, stderr: out, stdin: noopStdin() });
     assert.ok(out.output.includes('work'),   'should show work profile');
-    assert.ok(out.output.includes('advent'), 'should show advent profile');
+    assert.ok(out.output.includes('sidekick'), 'should show sidekick profile');
     assert.ok(out.output.includes('PROJ-1'), 'should list PROJ-1 under work');
-    assert.ok(out.output.includes('ECNT-1'), 'should list ECNT-1 under advent');
+    assert.ok(out.output.includes('OTHER-1'), 'should list OTHER-1 under sidekick');
   });
 
   it('groups unconfigured ticket keys separately', async () => {
@@ -320,15 +320,15 @@ describe('run — cache clear with --profile', () => {
   it('--profile clears only tickets matching that profile\'s prefixes', async () => {
     makeProfiles(tmpDir, {
       work:   { ticketPrefixes: ['PROJ'] },
-      advent: { ticketPrefixes: ['ECNT'] },
+      sidekick: { ticketPrefixes: ['OTHER'] },
     });
     makeFile(tmpDir, 'PROJ-1', 'a.png');
-    makeFile(tmpDir, 'ECNT-1', 'b.png');
+    makeFile(tmpDir, 'OTHER-1', 'b.png');
     const out = captureOutput();
     await run(['clear', '--profile=work', '--yes'], { configDir: tmpDir, stdout: out, stderr: out, stdin: noopStdin() });
     const remaining = getCacheEntries(tmpDir);
     assert.equal(remaining.length, 1);
-    assert.equal(remaining[0].ticketKey, 'ECNT-1', 'advent ticket should not be touched');
+    assert.equal(remaining[0].ticketKey, 'OTHER-1', 'sidekick ticket should not be touched');
   });
 
   it('--profile and --older-than combine: only old files from that profile', async () => {
@@ -337,33 +337,33 @@ describe('run — cache clear with --profile', () => {
     });
     makeFile(tmpDir, 'PROJ-1', 'old.png', 'x', 10);
     makeFile(tmpDir, 'PROJ-1', 'new.png', 'x', 1);
-    makeFile(tmpDir, 'ECNT-1', 'old.png', 'x', 10);  // different profile — untouched
+    makeFile(tmpDir, 'OTHER-1', 'old.png', 'x', 10);  // different profile — untouched
     const out = captureOutput();
     await run(['clear', '--profile=work', '--older-than=7d', '--yes'], { configDir: tmpDir, stdout: out, stderr: out, stdin: noopStdin() });
     const remaining = getCacheEntries(tmpDir);
     assert.equal(remaining.length, 2);
     assert.ok(remaining.some(e => e.ticketKey === 'PROJ-1' && e.filename === 'new.png'));
-    assert.ok(remaining.some(e => e.ticketKey === 'ECNT-1'));
+    assert.ok(remaining.some(e => e.ticketKey === 'OTHER-1'));
   });
 
   it('reports no matches when --profile has no tickets in cache', async () => {
     makeProfiles(tmpDir, {
       work: { ticketPrefixes: ['PROJ'] },
     });
-    makeFile(tmpDir, 'ECNT-1', 'a.png');
+    makeFile(tmpDir, 'OTHER-1', 'a.png');
     const out = captureOutput();
     await run(['clear', '--profile=work', '--yes'], { configDir: tmpDir, stdout: out, stderr: out, stdin: noopStdin() });
     assert.ok(out.output.includes('No cached files'));
-    assert.equal(getCacheEntries(tmpDir).length, 1, 'ECNT-1 should survive');
+    assert.equal(getCacheEntries(tmpDir).length, 1, 'OTHER-1 should survive');
   });
 
   it('skips profile picker in non-TTY mode and clears all with --yes', async () => {
     makeProfiles(tmpDir, {
       work:   { ticketPrefixes: ['PROJ'] },
-      advent: { ticketPrefixes: ['ECNT'] },
+      sidekick: { ticketPrefixes: ['OTHER'] },
     });
     makeFile(tmpDir, 'PROJ-1', 'a.png');
-    makeFile(tmpDir, 'ECNT-1', 'b.png');
+    makeFile(tmpDir, 'OTHER-1', 'b.png');
     const out = captureOutput();
     // non-TTY (isTTY:false) → profile picker not shown; --yes → no confirmation
     await run(['clear', '--yes'], { configDir: tmpDir, stdout: out, stderr: out, stdin: noopStdin() });
