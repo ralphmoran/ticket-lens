@@ -323,6 +323,8 @@ Build only what paying customers or market demand requires.
 | 98 | ~~Feature~~ | ~~**Set sprint and team on many tickets (backlog #77)**~~ | **Shipped 2026-12-09, `ticket-lens@8b36199`, published `ticketlens@0.43.19` (beta).** New `ticketlens plan` and `ticket_plan` MCP tool, Pro, Jira Cloud only. Sprint by id, exact name or `none`; team by UUID, profile URL or `none`. Preview first, `--confirm` writes; max 50; sub-tasks, closed sprints, ambiguous names refused before any write. One PUT per ticket, 429/401 halt, each write read back. Live on CNV1-2: sprint and team set and clear verified by REST; team set via profile URL; unknown team refused by Jira, nothing written. | Medium |
 | 99 | Feature | **Plan on Linear: set a cycle on many issues (backlog #78)** | **Filed 2026-12-09, not started.** `plan` refuses Linear. Map `--sprint` to a cycle; team move undecided. Needs a Linear test profile. | Medium |
 | 100 | Bug | **Read the Sprint field by schema, not a fixed id (backlog #79)** | **Filed 2026-12-09, not started.** `jira-client.mjs` hardcodes `customfield_10020`; `plan` already looks it up by schema. | Medium |
+| 101 | Bug | **Keep test runs out of the real config folder (backlog #80)** | **Filed 2026-12-09, not started.** The full suite writes test data into `~/.ticketlens`. Cached briefs, triage history and drift files change. Until fixed, run tests with a temporary `HOME`. | Small |
+| 102 | Bug | **Fail the consensus gate when no results come back (backlog #81)** | **Filed 2026-12-09, not started.** `compliance --consensus` exits 0 when the server returns no results. Coverage becomes not-a-number, so the threshold check passes. | Small |
 
 ---
 
