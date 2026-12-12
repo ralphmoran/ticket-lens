@@ -23,7 +23,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   checkApiBase, checkForLeaks, checkPublishArgs, checkPublishFlags, checkSkipLicenseOff,
-  checkSourcesAreDev, parsePublishArgs, runChecks, swapConst,
+  checkSourcesAreDev, checkTrustAnchors, parsePublishArgs, runChecks, swapConst,
 } from './preflight.mjs';
 
 const __dir  = dirname(fileURLToPath(import.meta.url));
@@ -31,6 +31,7 @@ const ROOT   = resolve(__dir, '..');
 const LIB_REL     = 'skills/jtb/scripts/lib';
 const API_UTILS   = join(ROOT, LIB_REL, 'api-utils.mjs');
 const LICENSE_LIB = join(ROOT, LIB_REL, 'license.mjs');
+const TOKEN_LIB   = join(ROOT, LIB_REL, 'license-token.mjs');
 const PROD_URL    = 'https://api.ticketlens.app';
 
 const args    = process.argv.slice(2);
@@ -101,6 +102,7 @@ const swappedLicense = swapConst(originalLicense, 'SKIP_LICENSE_ALLOWED', 'false
 runChecks([
   checkApiBase(prodUrl, tag),
   checkSkipLicenseOff(swappedLicense),
+  checkTrustAnchors(readFileSync(TOKEN_LIB, 'utf8')),
   checkForLeaks(ROOT, pkg.files),
 ], '[publish] Preflight:');
 
@@ -142,6 +144,7 @@ const baseMatches   = packedBase === prodUrl;
 
 runChecks([
   checkSkipLicenseOff(packedLicense),
+  checkTrustAnchors(readFileSync(join(packedLib, 'license-token.mjs'), 'utf8')),
   { ok: switchOff, reason: switchOff
       ? 'packed license module ignores the offline-dev switch'
       : 'packed license module still honours the offline-dev switch' },

@@ -8,6 +8,7 @@ import { readFileSync, writeFileSync, chmodSync, existsSync, mkdirSync } from 'n
 import { join } from 'node:path';
 import { DEFAULT_CONFIG_DIR } from './config.mjs';
 import { readMachineSecret, readOrCreateMachineSecret, signHmac, verifyHmac } from './machine-secret.mjs';
+import { verifyEntitlementToken, legacyTrustAllowed, defaultTrust, sha256Hex, hasKeys } from './license-token.mjs';
 
 const TOKEN_FILE = 'cli-token.json';
 // Distinct from license.mjs's LICENSE_HMAC_SALT so a license.json signature
@@ -61,7 +62,7 @@ export function readCliToken(configDir = DEFAULT_CONFIG_DIR) {
 // that point, is not caught — that is an inherent limit of any offline,
 // network-free grace period (the same residual gap license.json's GRACE_DAYS has
 // always had), not something this mechanism claims to solve.
-export function readCliTokenTier(configDir = DEFAULT_CONFIG_DIR) {
+export function readCliTokenTier(configDir = DEFAULT_CONFIG_DIR, trust = defaultTrust()) {
   const p = cliTokenPath(configDir);
   if (!existsSync(p)) return null;
   try {
@@ -104,22 +105,58 @@ export function readCliTokenTier(configDir = DEFAULT_CONFIG_DIR) {
       }
     }
 
-    return data.tier;
+    return tierFromProof(data, trust);
   } catch {
     return null;
   }
+}
+
+// The machine-bound HMAC above only proves the file was written on this machine, which
+// a local script can do too. A server-signed tier token is the proof it cannot forge:
+// when present and valid it decides the tier. Without one, the locally signed tier is
+// honoured only until this build's legacy cutoff.
+function tierFromProof(data, trust) {
+  const claims = typeof data.token === 'string' && verifiedTierClaims(data.tierToken, data.token, trust);
+  if (claims) return claims.tier;
+  return legacyTrustAllowed(trust) ? data.tier : null;
 }
 
 function writeFreshMark(p, data, secret, nowMs) {
   const freshMark = new Date(nowMs).toISOString();
   const signed = { tier: data.tier, syncedAt: data.syncedAt, freshMark };
   const tierSig = signHmac(signed, `${CLI_TOKEN_HMAC_SALT}:${secret}`);
-  const payload = { token: data.token, ...signed, tierSig };
+  const payload = { token: data.token, ...signed, ...tierTokenField(data.tierToken), tierSig };
   writeFileSync(p, JSON.stringify(payload, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
   chmodSync(p, 0o600);
 }
 
-export function saveCliToken(token, configDir = DEFAULT_CONFIG_DIR, tier = undefined) {
+const tierTokenField = (tierToken) => (typeof tierToken === 'string' ? { tierToken } : {});
+
+function verifiedTierClaims(tierToken, token, trust) {
+  return verifyEntitlementToken(tierToken, { type: 'tier', subject: sha256Hex(token), trust });
+}
+
+function storedTierToken(configDir) {
+  try {
+    const data = JSON.parse(readFileSync(cliTokenPath(configDir), 'utf8'));
+    return data.tierToken;
+  } catch {
+    return undefined;
+  }
+}
+
+// Only a token the embedded keys verify for this CLI token and this tier is written. A
+// response without one (signing off, or a fake server) keeps the stored token only while
+// it still verifies for the same tier, so it can neither wipe valid proof nor add junk.
+// A build with no keys cannot verify anything and stores a bounded string as-is.
+function tierTokenToStore(candidate, token, tier, configDir, trust) {
+  if (!hasKeys(trust)) return typeof candidate === 'string' && candidate.length <= 4096 ? candidate : undefined;
+  if (verifiedTierClaims(candidate, token, trust)?.tier === tier) return candidate;
+  const previous = storedTierToken(configDir);
+  return verifiedTierClaims(previous, token, trust)?.tier === tier ? previous : undefined;
+}
+
+export function saveCliToken(token, configDir = DEFAULT_CONFIG_DIR, tier = undefined, tierToken = undefined, trust = defaultTrust()) {
   mkdirSync(configDir, { recursive: true });
   const p = cliTokenPath(configDir);
   let payload = { token };
@@ -131,7 +168,7 @@ export function saveCliToken(token, configDir = DEFAULT_CONFIG_DIR, tier = undef
     // unlike a local read, this is not attacker-reachable without valid credentials.
     const freshMark = syncedAt;
     const tierSig = signHmac({ tier, syncedAt, freshMark }, `${CLI_TOKEN_HMAC_SALT}:${secret}`);
-    payload = { token, tier, syncedAt, freshMark, tierSig };
+    payload = { token, tier, syncedAt, freshMark, ...tierTokenField(tierTokenToStore(tierToken, token, tier, configDir, trust)), tierSig };
   }
   writeFileSync(p, JSON.stringify(payload, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
   chmodSync(p, 0o600);
@@ -139,10 +176,10 @@ export function saveCliToken(token, configDir = DEFAULT_CONFIG_DIR, tier = undef
 
 // Updates just the cached tier without touching the token — used by `tl sync`
 // to keep entitlement fresh between logins.
-export function saveCliTokenTier(tier, configDir = DEFAULT_CONFIG_DIR) {
+export function saveCliTokenTier(tier, configDir = DEFAULT_CONFIG_DIR, tierToken = undefined, trust = defaultTrust()) {
   const token = readCliToken(configDir);
   if (!token) return;
-  saveCliToken(token, configDir, tier);
+  saveCliToken(token, configDir, tier, tierToken, trust);
 }
 
 export function deleteCliToken(configDir = DEFAULT_CONFIG_DIR) {

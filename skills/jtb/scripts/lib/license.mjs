@@ -5,6 +5,7 @@ import { DEFAULT_CONFIG_DIR } from './config.mjs';
 import { createStyler } from './ansi.mjs';
 import { siteBase, DEFAULT_API_BASE } from './api-utils.mjs';
 import { readCliTokenTier } from './cli-auth.mjs';
+import { verifyEntitlementToken, legacyTrustAllowed, defaultTrust, sha256Hex, hasKeys } from './license-token.mjs';
 import {
   readOrCreateMachineSecret as readOrCreateHmacSecret,
   signHmac,
@@ -67,34 +68,53 @@ export function skipLicenseActive(env = process.env, allowed = SKIP_LICENSE_ALLO
   return allowed && env.TICKETLENS_SKIP_LICENSE === 'true';
 }
 
-export function isLicensed(tier, configDir = DEFAULT_CONFIG_DIR) {
+export function isLicensed(tier, configDir = DEFAULT_CONFIG_DIR, trust = defaultTrust()) {
   const required = LICENSE_TIERS[tier] ?? 0;
   if (required === 0) return true;
   if (skipLicenseActive()) return true;
 
-  if (checkOwnLicense(required, configDir)) return true;
+  if (checkOwnLicense(required, configDir, trust)) return true;
 
   // Team-seat entitlement, server-asserted and synced via login/`tl sync` —
   // covers invited team members who never activated a personal TL- key.
-  const syncedTier = LICENSE_TIERS[readCliTokenTier(configDir)] ?? 0;
+  const syncedTier = LICENSE_TIERS[readCliTokenTier(configDir, trust)] ?? 0;
   return syncedTier >= required;
 }
 
-function checkOwnLicense(required, configDir) {
+function verifiedToken(license, trust) {
+  if (typeof license.token !== 'string' || typeof license.key !== 'string') return null;
+  return verifyEntitlementToken(license.token, { type: 'license', subject: sha256Hex(license.key), trust });
+}
+
+function expiredLocally(license) {
+  return Boolean(license.expiresAt && new Date(license.expiresAt) <= new Date());
+}
+
+function legacyGraceLapsed(license) {
+  if (!license.validatedAt) return false;
+  return (Date.now() - new Date(license.validatedAt)) / MS_PER_DAY > GRACE_DAYS;
+}
+
+/**
+ * What a readable license.json is worth. A server-signed token is the only proof a
+ * client cannot forge, so its tier and window win over every unsigned field. A
+ * locally signed file with no token is a legacy install: honoured only until the
+ * build's cutoff, so it has time to reach the server and upgrade.
+ * `expiresAt` in the file can only take access away (a recorded server revocation).
+ */
+function entitlement(license, trust) {
+  if (expiredLocally(license)) return null;
+  const claims = verifiedToken(license, trust);
+  if (claims) return { tier: claims.tier, source: 'token' };
+  if (!legacyTrustAllowed(trust) || legacyGraceLapsed(license)) return null;
+  return { tier: license.tier, source: 'legacy' };
+}
+
+function checkOwnLicense(required, configDir, trust) {
   const license = readLicense(configDir);
   if (!license) return false;
-
-  // Hard expiry — subscription cancelled, confirmed by server
-  if (license.expiresAt && new Date(license.expiresAt) < new Date()) return false;
-
-  // Offline grace period — reject if not revalidated within GRACE_DAYS
-  if (license.validatedAt) {
-    const daysSince = (Date.now() - new Date(license.validatedAt)) / MS_PER_DAY;
-    if (daysSince > GRACE_DAYS) return false;
-  }
-
-  const actual = LICENSE_TIERS[license.tier] ?? 0;
-  return actual >= required;
+  const granted = entitlement(license, trust);
+  return granted !== null && (LICENSE_TIERS[granted.tier] ?? 0) >= required;
 }
 
 /**
@@ -102,12 +122,36 @@ function checkOwnLicense(required, configDir) {
  * Silently updates license.json when the validation window has elapsed.
  */
 export function revalidateIfStale(opts = {}) {
-  const { configDir = DEFAULT_CONFIG_DIR, fetcher = globalThis.fetch } = opts;
+  const { configDir = DEFAULT_CONFIG_DIR, fetcher = globalThis.fetch, trust = defaultTrust() } = opts;
   const license = readLicense(configDir);
   if (!license?.key || !license?.validatedAt) return;
   const daysSince = (Date.now() - new Date(license.validatedAt)) / MS_PER_DAY;
-  if (daysSince < REVALIDATION_DAYS) return;
-  revalidateLicense({ configDir, fetcher }).catch(() => {});
+  if (daysSince < REVALIDATION_DAYS && !upgradeDue(license, configDir, trust)) return;
+  revalidateLicense({ configDir, fetcher, trust }).catch(() => {});
+}
+
+const UPGRADE_RETRY_MS = 6 * 3600000;
+const UPGRADE_MARKER = 'license-upgrade-attempt';
+
+// A license with no verifiable token (a legacy file, or an expired token) is refreshed at the
+// next startup instead of waiting out the 7-day window, so installs reach the server well
+// before the legacy cutoff. A revoked license is left alone. The marker throttles retries
+// and, when it cannot be written, blocks the attempt: no throttle means no loop.
+function upgradeDue(license, configDir, trust) {
+  if (!hasKeys(trust) || verifiedToken(license, trust) || expiredLocally(license)) return false;
+  return claimUpgradeAttempt(path.join(configDir, UPGRADE_MARKER));
+}
+
+function claimUpgradeAttempt(marker) {
+  try {
+    if (Date.now() - fs.statSync(marker).mtimeMs < UPGRADE_RETRY_MS) return false;
+  } catch { /* no marker yet */ }
+  try {
+    fs.writeFileSync(marker, new Date().toISOString(), { mode: 0o600 });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -144,9 +188,45 @@ const LEMONSQUEEZY_VALIDATE_URL = 'https://api.lemonsqueezy.com/v1/licenses/vali
 // package ships the production URL there), so a TL- key still refreshes with the variable unset.
 const TL_ISSUED_KEY_RE = /^TL-/i;
 
+function ticketLensLicenseUrl(action) {
+  const base = process.env.TICKETLENS_API_URL || DEFAULT_API_BASE;
+  return `${base.replace(/\/$/, '')}/v1/licenses/${action}`;
+}
+
 function resolveLicenseUrl(action, fallback, key) {
-  const base = process.env.TICKETLENS_API_URL || (TL_ISSUED_KEY_RE.test(key) ? DEFAULT_API_BASE : '');
-  return base ? `${base.replace(/\/$/, '')}/v1/licenses/${action}` : fallback;
+  return (process.env.TICKETLENS_API_URL || TL_ISSUED_KEY_RE.test(key)) ? ticketLensLicenseUrl(action) : fallback;
+}
+
+// Only a token that verifies against an embedded key is ever stored. A fake server's
+// token is dropped here, so it can neither unlock anything nor clutter license.json.
+function acceptedToken(data, key, trust) {
+  const token = data?.token;
+  return verifyEntitlementToken(token, { type: 'license', subject: sha256Hex(key), trust }) ? token : undefined;
+}
+
+// LemonSqueezy keys validate at LemonSqueezy, which signs nothing. Ask the TicketLens
+// API for the token once the key is known good. Best effort: failure keeps the
+// legacy path alive until the cutoff and never fails the activation itself.
+const TOKEN_FETCH_TIMEOUT_MS = 10000;
+
+async function fetchTokenFromTicketLens(key, fetcher, trust, instance) {
+  try {
+    const res = await fetcher(ticketLensLicenseUrl('validate'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ license_key: key, instance_name: instance }),
+      signal: AbortSignal.timeout(TOKEN_FETCH_TIMEOUT_MS),
+    });
+    return acceptedToken(await res.json(), key, trust);
+  } catch {
+    return undefined;
+  }
+}
+
+async function tokenAfterSuccess(data, key, { url, lemonSqueezyUrl, fetcher, trust, instance }) {
+  const direct = acceptedToken(data, key, trust);
+  if (direct || url !== lemonSqueezyUrl || !hasKeys(trust)) return direct;
+  return fetchTokenFromTicketLens(key, fetcher, trust, instance);
 }
 
 function resolveActivateUrl(key) {
@@ -164,9 +244,16 @@ function extractTier(meta) {
   return 'pro';
 }
 
+// Keys are embedded, legacy trust is over, and the server gave no verifiable token: the
+// license file saved fine but grants nothing. Say so instead of announcing success.
+function unlockWarning(token, trust) {
+  if (token || !hasKeys(trust) || legacyTrustAllowed(trust)) return {};
+  return { warning: 'Activated, but the server returned no signed token, so this key unlocks nothing yet. Run `ticketlens doctor --fix` to retry.' };
+}
+
 export async function activateLicense(rawKey, opts = {}) {
   const key = String(rawKey ?? '').trim();
-  const { configDir = DEFAULT_CONFIG_DIR, fetcher = globalThis.fetch, instanceName } = opts;
+  const { configDir = DEFAULT_CONFIG_DIR, fetcher = globalThis.fetch, instanceName, trust = defaultTrust() } = opts;
   const instance = instanceName || os.hostname();
 
   const url = resolveActivateUrl(key);
@@ -186,26 +273,29 @@ export async function activateLicense(rawKey, opts = {}) {
 
     const meta = data.meta || {};
     const tier = extractTier(meta);
+    const licenseKey = data.license_key?.key || key;
+    const token = await tokenAfterSuccess(data, licenseKey, { url, lemonSqueezyUrl: LEMONSQUEEZY_ACTIVATE_URL, fetcher, trust, instance });
 
     const license = {
-      key: data.license_key?.key || key,
+      key: licenseKey,
       tier,
       email: meta.customer_email || null,
       provider: 'lemonsqueezy',
       instanceId: data.instance?.id || null,
       validatedAt: new Date().toISOString(),
       ...(meta.ends_at ? { expiresAt: meta.ends_at } : {}),
+      ...(token ? { token } : {}),
     };
 
     writeLicense(license, configDir);
-    return { success: true, tier, email: license.email };
+    return { success: true, tier, email: license.email, ...unlockWarning(token, trust) };
   } catch (err) {
     return { success: false, error: err.message };
   }
 }
 
 export async function revalidateLicense(opts = {}) {
-  const { configDir = DEFAULT_CONFIG_DIR, fetcher = globalThis.fetch, instanceName } = opts;
+  const { configDir = DEFAULT_CONFIG_DIR, fetcher = globalThis.fetch, instanceName, trust = defaultTrust() } = opts;
   const license = readLicense(configDir);
   if (!license) return { success: false, error: 'No license found.' };
 
@@ -231,6 +321,8 @@ export async function revalidateLicense(opts = {}) {
     }
     if (data.valid !== true) return { success: true, tier: license.tier, cached: true };
 
+    const token = await tokenAfterSuccess(data, license.key, { url, lemonSqueezyUrl: LEMONSQUEEZY_VALIDATE_URL, fetcher, trust, instance });
+    if (token) license.token = token;
     license.validatedAt = new Date().toISOString();
     if (data.meta?.ends_at) license.expiresAt = data.meta.ends_at;
     else delete license.expiresAt;
@@ -241,15 +333,20 @@ export async function revalidateLicense(opts = {}) {
   }
 }
 
-export function checkLicense(configDir = DEFAULT_CONFIG_DIR) {
+export function checkLicense(configDir = DEFAULT_CONFIG_DIR, trust = defaultTrust()) {
   const license = readLicense(configDir);
   if (!license) return { tier: 'free', active: false };
 
-  const expired = license.expiresAt ? new Date(license.expiresAt) < new Date() : false;
+  const expired = expiredLocally(license);
+  const granted = entitlement(license, trust);
+  // A legacy file past the build's cutoff still reads fine but grants nothing.
+  const legacyRetired = granted === null && !expired && !legacyTrustAllowed(trust);
 
   return {
-    tier: license.tier,
-    active: !expired,
+    tier: granted?.tier ?? license.tier,
+    source: granted?.source ?? 'none',
+    hasToken: typeof license.token === 'string',
+    active: !expired && !legacyRetired,
     expired,
     email: license.email,
     key: license.key,

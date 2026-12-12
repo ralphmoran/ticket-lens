@@ -102,6 +102,26 @@ describe('checkLicenseFreshness', () => {
     assert.match(result.message, /expired/);
   });
 
+  it('fails and is fixable when the license file is no longer accepted without a server token', () => {
+    const checkLicenseFn = () => ({ tier: 'pro', expired: false, active: false, source: 'none', key: 'TL-1', validatedAt: new Date().toISOString() });
+    const result = checkLicenseFreshness({ checkLicenseFn });
+    assert.equal(result.ok, false);
+    assert.equal(result.fixable, true);
+    assert.match(result.message, /no longer accepted/);
+    assert.match(result.message, /missing/);
+    assert.match(result.hint, /doctor --fix/);
+  });
+
+  it('says the token is expired when one is present', () => {
+    const checkLicenseFn = () => ({ tier: 'pro', expired: false, active: false, source: 'none', hasToken: true, key: 'TL-1', validatedAt: new Date().toISOString() });
+    assert.match(checkLicenseFreshness({ checkLicenseFn }).message, /expired or invalid/);
+  });
+
+  it('does not flag a legacy-format license that is still accepted', () => {
+    const checkLicenseFn = () => ({ tier: 'pro', expired: false, active: true, source: 'legacy', key: 'TL-1', validatedAt: new Date().toISOString() });
+    assert.equal(checkLicenseFreshness({ checkLicenseFn }).ok, true);
+  });
+
   it('fails and is fixable when validatedAt is older than GRACE_DAYS', () => {
     const staleDate = new Date(Date.now() - 31 * 86400000).toISOString();
     const checkLicenseFn = () => ({ tier: 'pro', expired: false, key: 'TL-1', validatedAt: staleDate });

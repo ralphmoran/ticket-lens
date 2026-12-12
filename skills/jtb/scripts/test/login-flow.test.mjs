@@ -241,6 +241,25 @@ describe('runLogin — token verification (both flows)', () => {
     process.exitCode = originalExitCode;
   });
 
+  it('passes the server-signed tier token to the token store', async () => {
+    const stream = fakeStream();
+    const originalExitCode = process.exitCode;
+    let saved;
+
+    await runLogin({
+      manual: false,
+      stream,
+      browserLoginFn: async () => 'tl_abc',
+      fetchFn: async () => ({ ok: true, status: 200, json: async () => ({ tier: 'pro', tierToken: 'signed.blob', teams: [] }) }),
+      saveCliTokenFn: (...args) => { saved = args; },
+      saveTeamsFn: () => {},
+      applyTeamConfigOnLoginFn: async () => ({ ok: false }),
+    });
+
+    assert.deepEqual(saved, ['tl_abc', undefined, 'pro', 'signed.blob']);
+    process.exitCode = originalExitCode;
+  });
+
   it('persists an empty teams array when the verification response omits teams', async () => {
     const stream = fakeStream();
     const originalExitCode = process.exitCode;

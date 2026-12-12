@@ -6,6 +6,7 @@ import os from 'node:os';
 import { readCliToken, saveCliToken, saveCliTokenTier, readCliTokenTier, deleteCliToken, CLI_TOKEN_HMAC_SALT } from '../lib/cli-auth.mjs';
 import { writeLicense } from '../lib/license.mjs';
 import { readOrCreateMachineSecret, signHmac } from '../lib/machine-secret.mjs';
+import { makeSigner, licenseClaims, sha256Hex, trustOf } from './helpers/token-fixture.mjs';
 
 const DAY_MS = 86400000;
 // freshMark defaults to syncedAt so existing grace-period-focused fixtures keep
@@ -335,5 +336,120 @@ describe('deleteCliToken', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+
+// ── backlog 76: server-signed tier token ────────────────────────────────────
+describe('signed tier token', () => {
+  const TOKEN = 'tok-abc123';
+  const tierClaims = (tier, over = {}) => licenseClaims('unused', { tier, typ: 'tier', sub: sha256Hex(TOKEN), days: 7, ...over });
+  const pastCutoff = (signer) => trustOf(signer, { legacyUntilMs: Date.now() - DAY_MS });
+  const beforeCutoff = (signer) => trustOf(signer, { legacyUntilMs: Date.now() + DAY_MS });
+
+  it('returns the tier from a valid token, not the unsigned field', () => {
+    const dir = tmpDir();
+    const s = makeSigner();
+    saveCliToken(TOKEN, dir, 'team', s.sign(tierClaims('pro')));
+    assert.equal(readCliTokenTier(dir, pastCutoff(s)), 'pro');
+  });
+
+  it('rejects a locally signed tier after the cutoff when no token backs it', () => {   // T8
+    const dir = tmpDir();
+    const s = makeSigner();
+    saveCliToken(TOKEN, dir, 'team');
+    assert.equal(readCliTokenTier(dir, pastCutoff(s)), null);
+  });
+
+  it('accepts a locally signed tier before the cutoff', () => {   // T9
+    const dir = tmpDir();
+    const s = makeSigner();
+    saveCliToken(TOKEN, dir, 'team');
+    assert.equal(readCliTokenTier(dir, beforeCutoff(s)), 'team');
+  });
+
+  it('rejects a forged tier token after the cutoff', () => {   // T8
+    const dir = tmpDir();
+    const real = makeSigner();
+    const attacker = makeSigner();
+    saveCliToken(TOKEN, dir, 'team', attacker.sign(tierClaims('team')));
+    assert.equal(readCliTokenTier(dir, pastCutoff(real)), null);
+  });
+
+  it('rejects a tier token issued for a different CLI token', () => {
+    const dir = tmpDir();
+    const s = makeSigner();
+    saveCliToken(TOKEN, dir, 'team', s.sign(tierClaims('team', { sub: sha256Hex('another-token') })));
+    assert.equal(readCliTokenTier(dir, pastCutoff(s)), null);
+  });
+
+  it('rejects a license-typed token used as a tier token', () => {
+    const dir = tmpDir();
+    const s = makeSigner();
+    saveCliToken(TOKEN, dir, 'team', s.sign(tierClaims('team', { typ: 'license' })));
+    assert.equal(readCliTokenTier(dir, pastCutoff(s)), null);
+  });
+
+  it('rejects an expired tier token', () => {
+    const dir = tmpDir();
+    const s = makeSigner();
+    saveCliToken(TOKEN, dir, 'team', s.sign(tierClaims('team', { nowMs: Date.now() - 10 * DAY_MS })));
+    assert.equal(readCliTokenTier(dir, pastCutoff(s)), null);
+  });
+
+  it('keeps the token across the freshMark ratchet rewrite', () => {
+    const dir = tmpDir();
+    const s = makeSigner();
+    const tierToken = s.sign(tierClaims('team'));
+    signedTierFixture(dir, { tier: 'team', syncedAt: new Date(Date.now() - 3600000).toISOString() });
+    const file = path.join(dir, 'cli-token.json');
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), tierToken }));
+    assert.equal(readCliTokenTier(dir, pastCutoff(s)), 'team');
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).tierToken, tierToken);
+  });
+
+  it('saveCliTokenTier stores and replaces the token; a response without one drops it', () => {
+    const dir = tmpDir();
+    const s = makeSigner();
+    saveCliToken(TOKEN, dir, 'team', s.sign(tierClaims('team')));
+    saveCliTokenTier('team', dir);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'cli-token.json'), 'utf8')).tierToken, undefined);
+    const fresh = s.sign(tierClaims('pro'));
+    saveCliTokenTier('pro', dir, fresh);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'cli-token.json'), 'utf8')).tierToken, fresh);
+  });
+
+  it('does not store a tier token the embedded keys cannot verify (junk or fake server)', () => {
+    const dir = tmpDir();
+    const real = makeSigner();
+    const attacker = makeSigner();
+    saveCliToken(TOKEN, dir, 'team', attacker.sign(tierClaims('team')), beforeCutoff(real));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'cli-token.json'), 'utf8')).tierToken, undefined);
+    saveCliToken(TOKEN, dir, 'team', 'x'.repeat(100000), beforeCutoff(real));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'cli-token.json'), 'utf8')).tierToken, undefined);
+  });
+
+  it('keeps a still-valid token for the same tier when the response carries none', () => {
+    const dir = tmpDir();
+    const s = makeSigner();
+    const good = s.sign(tierClaims('team'));
+    saveCliToken(TOKEN, dir, 'team', good, beforeCutoff(s));
+    saveCliTokenTier('team', dir, undefined, beforeCutoff(s));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'cli-token.json'), 'utf8')).tierToken, good);
+  });
+
+  it('drops the old token when the server reports a different tier', () => {
+    const dir = tmpDir();
+    const s = makeSigner();
+    saveCliToken(TOKEN, dir, 'team', s.sign(tierClaims('team')), beforeCutoff(s));
+    saveCliTokenTier('free', dir, undefined, beforeCutoff(s));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'cli-token.json'), 'utf8')).tierToken, undefined);
+  });
+
+  it('does not treat a non-string tierToken as proof', () => {
+    const dir = tmpDir();
+    const s = makeSigner();
+    saveCliToken(TOKEN, dir, 'team', { not: 'a string' });
+    assert.equal(readCliTokenTier(dir, pastCutoff(s)), null);
   });
 });

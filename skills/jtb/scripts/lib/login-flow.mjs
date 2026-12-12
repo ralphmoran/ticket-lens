@@ -85,14 +85,15 @@ export async function runLogin({
     return;
   }
 
-  let tier, teams;
+  let tier, teams, tierToken;
   try {
     const body = await res.json();
     tier = body?.tier;
     teams = body?.teams;
+    tierToken = body?.tierToken;
   } catch { /* tier/teams are best-effort — token is still valid */ }
 
-  saveCliTokenFn(token, undefined, tier);
+  saveCliTokenFn(token, undefined, tier, tierToken);
   saveTeamsFn(Array.isArray(teams) ? teams : []);
   stream.write(`\x1b[A\r\x1b[2K  ${s.green('✔')} Logged in.\n`);
 

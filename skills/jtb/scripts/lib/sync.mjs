@@ -100,7 +100,7 @@ export async function syncProfiles({
   let json;
   try { json = await res.json(); } catch { return { error: 'invalid-json' }; }
 
-  saveCliTokenTier(resolveTierFromResponse(json), configDir);
+  saveCliTokenTier(resolveTierFromResponse(json), configDir, json?.tierToken);
   saveTeams(Array.isArray(json?.teams) ? json.teams : [], configDir);
 
   const remoteProfiles = Array.isArray(json?.profiles) ? json.profiles : [];
@@ -175,7 +175,7 @@ export async function checkTeamMembershipUpdate({ configDir = DEFAULT_CONFIG_DIR
   // to "next fetch" for anyone who ever runs one. The grace period remains the
   // backstop for local-only commands (history, schedule --local, review) that never
   // reach this function at all.
-  saveCliTokenTier(resolveTierFromResponse(json), configDir);
+  saveCliTokenTier(resolveTierFromResponse(json), configDir, json?.tierToken);
 
   // Sanitized immediately on receipt — remoteTeams feeds both the banner
   // text below (built before saveTeams' own sanitization would ever run)

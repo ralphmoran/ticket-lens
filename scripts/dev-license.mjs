@@ -7,6 +7,9 @@
  *   node scripts/dev-license.mjs free       # remove license (free tier)
  *   node scripts/dev-license.mjs pro        # write Pro license
  *   node scripts/dev-license.mjs team       # write Team license
+ *
+ * Writes a locally signed license. A checkout whose license-token.mjs embeds public keys and a
+ * retired cutoff no longer honours it; use TICKETLENS_SKIP_LICENSE=true in a source checkout.
  */
 
 import { unlinkSync } from 'node:fs';

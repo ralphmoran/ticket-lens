@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { scanForLeaks } from './leak-scanner.mjs';
+import { parseKeyList } from '../skills/jtb/scripts/lib/license-token.mjs';
 
 const LOCAL_RE = /localhost|127\.0\.0\.1|\.test(:\d+)?(\/|$)/i;
 
@@ -75,6 +76,32 @@ export function checkSkipLicenseOff(licenseSource) {
       ? 'SKIP_LICENSE_ALLOWED is still true in the shipped license module. Pack with npm run publish:beta, which flips it.'
       : 'SKIP_LICENSE_ALLOWED was not found exactly once in the license module; refusing to ship an unchecked build.',
   };
+}
+
+const MAX_CUTOFF_HORIZON_DAYS = 180;
+
+/**
+ * Published builds must carry the public key(s) that verify server-signed licenses and an
+ * explicit legacy cutoff. A past cutoff is allowed: it means legacy trust is retired. A
+ * cutoff far in the future is a typo that would keep legacy forgery alive.
+ * @param {string} tokenSource  source text of license-token.mjs as it will ship
+ * @param {number} [nowMs]
+ * @returns {{ ok: boolean, reason: string }}
+ */
+export function checkTrustAnchors(tokenSource, nowMs = Date.now()) {
+  const keyCount = Object.keys(parseKeyList(readConst(tokenSource, 'LICENSE_TOKEN_KEY_LIST') ?? '')).length;
+  if (keyCount === 0) {
+    return { ok: false, reason: 'LICENSE_TOKEN_KEY_LIST holds no valid public key (kid:base64, 32 bytes); refusing to ship a build that cannot verify licenses.' };
+  }
+  const cutoff = Date.parse(readConst(tokenSource, 'LEGACY_TRUST_UNTIL') ?? '');
+  if (Number.isNaN(cutoff)) {
+    return { ok: false, reason: 'LEGACY_TRUST_UNTIL is missing or unparseable; set an ISO date (a past date retires legacy trust).' };
+  }
+  if (cutoff > nowMs + MAX_CUTOFF_HORIZON_DAYS * 86400000) {
+    return { ok: false, reason: `LEGACY_TRUST_UNTIL is more than ${MAX_CUTOFF_HORIZON_DAYS} days away; check the date.` };
+  }
+  const mode = cutoff <= nowMs ? 'legacy trust retired' : `legacy cutoff ${new Date(cutoff).toISOString()}`;
+  return { ok: true, reason: `license trust anchors set: ${keyCount} key(s), ${mode}` };
 }
 
 const KNOWN_FLAG_RE = /^(--dry-run|--tag=.*|--prod-url=.*)$/;
@@ -200,7 +227,8 @@ if (isMain) {
 
   const tag = process.env.npm_config_tag;
   const licenseSource = readFileSync(join(__dir, '../skills/jtb/scripts/lib/license.mjs'), 'utf8');
-  const checks = [checkApiBase(defaultApiBase, tag), checkSkipLicenseOff(licenseSource), checkForLeaks(root, pkg.files)];
+  const tokenSource = readFileSync(join(__dir, '../skills/jtb/scripts/lib/license-token.mjs'), 'utf8');
+  const checks = [checkApiBase(defaultApiBase, tag), checkSkipLicenseOff(licenseSource), checkTrustAnchors(tokenSource), checkForLeaks(root, pkg.files)];
 
   runChecks(checks, '[preflight]');
   process.exit(0);
