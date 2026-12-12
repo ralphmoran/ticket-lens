@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { checkApiBase, checkForLeaks, swapConst, checkSkipLicenseOff, checkPublishArgs, checkPublishFlags, parsePublishArgs, checkSourcesAreDev } from '../../../../scripts/preflight.mjs';
+import { checkApiBase, checkForLeaks, swapConst, checkSkipLicenseOff, checkPublishArgs, checkPublishFlags, parsePublishArgs, checkSourcesAreDev, checkTrustAnchors } from '../../../../scripts/preflight.mjs';
 
 // Assembled here so this file never holds the banned prefix the guard looks for.
 const PREFIX = ['EC', 'NT'].join('');
@@ -209,4 +209,55 @@ test('package.json files keeps the local dev-license helper out of the tarball',
   const pkgPath = new URL('../../../../package.json', import.meta.url);
   const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
   assert.ok(pkg.files.includes('!scripts/dev-license.mjs'), 'files must exclude scripts/dev-license.mjs');
+});
+
+
+// ── backlog 76: license trust anchors ───────────────────────────────────────
+const TA_KEY = `k1:${Buffer.alloc(32, 7).toString('base64')}`;
+const TA_NOW = Date.parse('2027-01-01T00:00:00Z');
+const taSource = (keys, until) => `export const LICENSE_TOKEN_KEY_LIST = '${keys}';\nexport const LEGACY_TRUST_UNTIL = '${until}';\n`;
+
+test('trust anchors pass with a valid key and a future cutoff', () => {
+  const r = checkTrustAnchors(taSource(TA_KEY, '2027-03-01T00:00:00Z'), TA_NOW);
+  assert.equal(r.ok, true);
+});
+
+test('trust anchors fail with no key (shipped default)', () => {
+  assert.equal(checkTrustAnchors(taSource('', '2027-03-01T00:00:00Z'), TA_NOW).ok, false);
+});
+
+test('trust anchors fail when the key is not 32 bytes', () => {
+  const short = `k1:${Buffer.alloc(31, 7).toString('base64')}`;
+  assert.equal(checkTrustAnchors(taSource(short, '2027-03-01T00:00:00Z'), TA_NOW).ok, false);
+});
+
+test('trust anchors fail with an empty or garbage cutoff', () => {
+  for (const until of ['', 'soon']) {
+    assert.equal(checkTrustAnchors(taSource(TA_KEY, until), TA_NOW).ok, false, until);
+  }
+});
+
+test('trust anchors pass with a past cutoff: legacy trust retired', () => {
+  const r = checkTrustAnchors(taSource(TA_KEY, '2026-01-01T00:00:00Z'), TA_NOW);
+  assert.equal(r.ok, true);
+  assert.match(r.reason, /retired/);
+});
+
+test('trust anchors fail with a cutoff more than 180 days away', () => {
+  assert.equal(checkTrustAnchors(taSource(TA_KEY, '9999-01-01T00:00:00Z'), TA_NOW).ok, false);
+  assert.equal(checkTrustAnchors(taSource(TA_KEY, '2027-07-01T00:00:00Z'), TA_NOW).ok, false);
+  assert.equal(checkTrustAnchors(taSource(TA_KEY, '2027-06-20T00:00:00Z'), TA_NOW).ok, true);
+});
+
+test('publish.mjs runs the trust-anchor gate before and after packing', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../../../../scripts/publish.mjs', import.meta.url), 'utf8');
+  assert.equal(src.match(/checkTrustAnchors\(/g)?.length, 2);
+  assert.match(src, /runChecks\(\[\s*checkApiBase[\s\S]*?checkTrustAnchors\([\s\S]*?\], '\[publish\] Preflight:'\)/);
+  assert.match(src, /runChecks\(\[\s*checkSkipLicenseOff\(packedLicense\),\s*checkTrustAnchors\(/);
+});
+
+test('trust anchors fail closed when the constants are missing or declared twice', () => {
+  assert.equal(checkTrustAnchors('export const OTHER = 1;', TA_NOW).ok, false);
+  assert.equal(checkTrustAnchors(taSource(TA_KEY, '2027-03-01T00:00:00Z') + taSource(TA_KEY, '2027-03-01T00:00:00Z'), TA_NOW).ok, false);
 });

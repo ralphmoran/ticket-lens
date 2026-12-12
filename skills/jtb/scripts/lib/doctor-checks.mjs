@@ -93,6 +93,14 @@ export function checkLicenseFreshness({
     };
   }
 
+  if (status.active === false && status.source === 'none') {
+    return {
+      id: 'license-freshness', label: 'License freshness', ok: false,
+      message: `License file is no longer accepted: its server-signed token is ${status.hasToken ? 'expired or invalid' : 'missing'}.`,
+      hint: 'Run `ticketlens doctor --fix` to revalidate and upgrade it.', fixable: true,
+    };
+  }
+
   const daysSinceVal = status.validatedAt
     ? (Date.now() - new Date(status.validatedAt).getTime()) / 86400000
     : Infinity;

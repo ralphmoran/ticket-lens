@@ -316,6 +316,7 @@ switch (command) {
         process.stdout.write(`\n  ${s.green('✔')} License activated\n\n`);
         process.stdout.write(`  ${s.dim('Tier:')}   ${s.bold(s.cyan(result.tier))}\n`);
         process.stdout.write(`  ${s.dim('Email:')}  ${result.email}\n\n`);
+        if (result.warning) process.stdout.write(`  ${s.yellow('⚠')} ${result.warning}\n\n`);
       } else {
         process.stderr.write(`\n  ${s.red('✖')} Activation failed: ${result.error}\n\n`);
         process.exitCode = 1;
@@ -358,6 +359,9 @@ switch (command) {
       process.stdout.write(`  ${s.dim('Tier:')}   ${s.bold(status.tier)}\n`);
       process.stdout.write(`  ${s.dim('Email:')}  ${status.email}\n\n`);
       process.stdout.write(`  ${s.dim('Not revalidated in 30+ days. Run:')} ticketlens activate ${s.dim('<KEY>')}\n`);
+    } else if (hasLicense && !status.expired && status.source === 'none') {
+      process.stdout.write(`  ${s.yellow('●')} ${s.bold('License needs a refresh')}\n\n`);
+      process.stdout.write(`  ${s.dim('This license has no valid server-signed token. Run:')} ticketlens doctor --fix\n`);
     } else if (status.expired) {
       process.stdout.write(`  ${s.yellow('●')} ${s.bold('License expired')}\n\n`);
       process.stdout.write(`  ${s.dim('Tier:')}   ${s.bold(status.tier)}\n`);

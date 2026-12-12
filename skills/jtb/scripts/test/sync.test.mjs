@@ -8,6 +8,7 @@ import { Writable } from 'node:stream';
 import { syncProfiles, serverToCliProfile, profileNeedsCredentials, getApiBase, reportSyncResult, checkTeamMembershipUpdate } from '../lib/sync.mjs';
 import { saveCliToken, saveCliTokenTier, readCliTokenTier } from '../lib/cli-auth.mjs';
 import { loadTeams, saveTeams } from '../lib/profile-resolver.mjs';
+import { makeSigner, licenseClaims, sha256Hex, trustOf } from './helpers/token-fixture.mjs';
 
 function mockStream() {
   const chunks = [];
@@ -337,6 +338,27 @@ describe('syncProfiles', () => {
     assert.deepEqual(loadTeams(dir), []);
   });
 
+  it('stores the server-signed tier token so the tier survives the legacy cutoff', async () => {
+    const s = makeSigner();
+    const tierToken = s.sign(licenseClaims('unused', { tier: 'team', typ: 'tier', sub: sha256Hex('tl_test_token'), days: 7 }));
+    saveCliToken('tl_test_token', dir);
+    await syncProfiles({
+      configDir: dir,
+      fetcher: async () => fakeRes(200, { profiles: [], tier: 'team', tierToken }),
+    });
+    assert.equal(readCliTokenTier(dir, trustOf(s, { legacyUntilMs: Date.now() - 1000 })), 'team');
+  });
+
+  it('a response without a tier token leaves nothing to trust after the cutoff', async () => {
+    const s = makeSigner();
+    saveCliToken('tl_test_token', dir);
+    await syncProfiles({
+      configDir: dir,
+      fetcher: async () => fakeRes(200, { profiles: [], tier: 'team' }),
+    });
+    assert.equal(readCliTokenTier(dir, trustOf(s, { legacyUntilMs: Date.now() - 1000 })), null);
+  });
+
   it('saves the server-asserted tier locally so readCliTokenTier reflects it', async () => {
     await syncProfiles({
       configDir: dir,
@@ -475,6 +497,16 @@ describe('checkTeamMembershipUpdate', () => {
     });
     assert.equal(result.updated, false, 'no membership drift — tier refresh is a side effect, not a banner-worthy change');
     assert.equal(readCliTokenTier(dir), 'team');
+  });
+
+  it('membership refresh also stores the signed tier token', async () => {
+    const s = makeSigner();
+    const tierToken = s.sign(licenseClaims('unused', { tier: 'team', typ: 'tier', sub: sha256Hex('tl_' + 'x'.repeat(40)), days: 7 }));
+    await checkTeamMembershipUpdate({
+      configDir: dir,
+      fetcher: async () => fakeRes(200, { teams: [], tier: 'team', tierToken }),
+    });
+    assert.equal(readCliTokenTier(dir, trustOf(s, { legacyUntilMs: Date.now() - 1000 })), 'team');
   });
 
   it('downgrades a stale locally-elevated tier to free when the response omits tier', async () => {

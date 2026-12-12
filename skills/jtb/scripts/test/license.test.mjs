@@ -9,6 +9,7 @@ import { DEFAULT_API_BASE } from '../lib/api-utils.mjs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { swapConst } from '../../../../scripts/preflight.mjs';
 import { saveCliToken } from '../lib/cli-auth.mjs';
+import { makeSigner, licenseClaims, sha256Hex, trustOf } from './helpers/token-fixture.mjs';
 
 let tmpDir;
 
@@ -817,5 +818,261 @@ describe('writeLicense — HMAC machine secret (item 1)', () => {
       .digest('hex');
     fs.writeFileSync(path.join(tmpDir, 'license.json'), JSON.stringify({ ...forged, sig: forgedSig }));
     assert.equal(isLicensed('team', tmpDir), false, 'fresh-install self-forged license must not grant entitlement');
+  });
+});
+
+
+// ── backlog 76: server-signed license tokens ────────────────────────────────
+describe('signed license token', () => {
+  const KEY = 'TL-FIXTURE-0001';
+  const DAY = 86400000;
+  const now = () => new Date().toISOString();
+  const pastCutoff = (signer) => trustOf(signer, { legacyUntilMs: Date.now() - DAY });
+  const beforeCutoff = (signer) => trustOf(signer, { legacyUntilMs: Date.now() + DAY });
+  const legacyFile = (over = {}) => ({ key: KEY, tier: 'pro', provider: 'lemonsqueezy', validatedAt: now(), ...over });
+  const okFetcher = (body, calls = []) => async (url, init) => { calls.push({ url, init }); return { json: async () => body }; };
+
+  it('accepts a license carrying a valid token, tier taken from the token', () => {
+    const s = makeSigner();
+    writeLicense(legacyFile({ tier: 'free', token: s.sign(licenseClaims(KEY, { tier: 'team' })) }), tmpDir);
+    assert.equal(isLicensed('team', tmpDir, pastCutoff(s)), true);
+  });
+
+  it('ignores a locally edited tier that the token does not back', () => {   // T2
+    const s = makeSigner();
+    writeLicense(legacyFile({ tier: 'team', token: s.sign(licenseClaims(KEY, { tier: 'pro' })) }), tmpDir);
+    assert.equal(isLicensed('team', tmpDir, pastCutoff(s)), false);
+    assert.equal(isLicensed('pro', tmpDir, pastCutoff(s)), true);
+  });
+
+  it('rejects a locally minted license after the cutoff', () => {   // T1
+    const s = makeSigner();
+    writeLicense(legacyFile({ tier: 'team' }), tmpDir);
+    assert.equal(isLicensed('team', tmpDir, pastCutoff(s)), false);
+  });
+
+  it('still accepts a legacy license before the cutoff', () => {   // T9
+    const s = makeSigner();
+    writeLicense(legacyFile(), tmpDir);
+    assert.equal(isLicensed('pro', tmpDir, beforeCutoff(s)), true);
+  });
+
+  it('keeps accepting legacy licenses when the build embeds no keys', () => {
+    writeLicense(legacyFile(), tmpDir);
+    assert.equal(isLicensed('pro', tmpDir, { keys: {}, legacyUntilMs: Date.now() - DAY }), true);
+  });
+
+  it('rejects a token issued for another key, after the cutoff', () => {   // T4
+    const s = makeSigner();
+    writeLicense(legacyFile({ token: s.sign(licenseClaims('TL-SOMEONE-ELSE', { tier: 'team' })) }), tmpDir);
+    assert.equal(isLicensed('pro', tmpDir, pastCutoff(s)), false);
+  });
+
+  it('rejects an expired token even when validatedAt is fresh', () => {   // T5
+    const s = makeSigner();
+    const stale = licenseClaims(KEY, { nowMs: Date.now() - 40 * DAY });
+    writeLicense(legacyFile({ token: s.sign(stale) }), tmpDir);
+    assert.equal(isLicensed('pro', tmpDir, pastCutoff(s)), false);
+  });
+
+  it('honours a server revocation recorded locally even with a valid token', () => {
+    const s = makeSigner();
+    writeLicense(legacyFile({ token: s.sign(licenseClaims(KEY)), expiresAt: new Date(Date.now() - 1000).toISOString() }), tmpDir);
+    assert.equal(isLicensed('pro', tmpDir, pastCutoff(s)), false);
+  });
+
+  it('a valid token outlives a stale validatedAt (grace comes from the token)', () => {
+    const s = makeSigner();
+    const tokenOk = s.sign(licenseClaims(KEY, { days: 30 }));
+    writeLicense(legacyFile({ token: tokenOk, validatedAt: new Date(Date.now() - 40 * DAY).toISOString() }), tmpDir);
+    assert.equal(isLicensed('pro', tmpDir, pastCutoff(s)), true);
+  });
+
+  it('checkLicense tells a missing token from an expired one', () => {
+    const s = makeSigner();
+    writeLicense(legacyFile(), tmpDir);
+    assert.equal(checkLicense(tmpDir, pastCutoff(s)).hasToken, false);
+    writeLicense(legacyFile({ token: s.sign(licenseClaims(KEY, { nowMs: Date.now() - 40 * DAY })) }), tmpDir);
+    assert.equal(checkLicense(tmpDir, pastCutoff(s)).hasToken, true);
+  });
+
+  it('checkLicense reports where the entitlement came from', () => {
+    const s = makeSigner();
+    writeLicense(legacyFile({ token: s.sign(licenseClaims(KEY)) }), tmpDir);
+    assert.equal(checkLicense(tmpDir, pastCutoff(s)).source, 'token');
+    writeLicense(legacyFile(), tmpDir);
+    assert.equal(checkLicense(tmpDir, beforeCutoff(s)).source, 'legacy');
+    assert.equal(checkLicense(tmpDir, pastCutoff(s)).source, 'none');
+  });
+
+  describe('startup upgrade', () => {
+    const calls = () => { const c = []; return { c, fetcher: async (url) => { c.push(url); return { json: async () => ({ valid: true }) }; } }; };
+
+    it('revalidates a fresh legacy file at once when the build embeds keys', () => {   // T10
+      const s = makeSigner();
+      writeLicense(legacyFile(), tmpDir);
+      const { c, fetcher } = calls();
+      revalidateIfStale({ configDir: tmpDir, fetcher, trust: beforeCutoff(s) });
+      assert.equal(c.length, 1);
+    });
+
+    it('does not retry within the hour after an attempt', () => {
+      const s = makeSigner();
+      writeLicense(legacyFile(), tmpDir);
+      const { c, fetcher } = calls();
+      revalidateIfStale({ configDir: tmpDir, fetcher, trust: beforeCutoff(s) });
+      revalidateIfStale({ configDir: tmpDir, fetcher, trust: beforeCutoff(s) });
+      assert.equal(c.length, 1);
+    });
+
+    it('retries once the hour has passed', () => {
+      const s = makeSigner();
+      writeLicense(legacyFile(), tmpDir);
+      const { c, fetcher } = calls();
+      revalidateIfStale({ configDir: tmpDir, fetcher, trust: beforeCutoff(s) });
+      const marker = path.join(tmpDir, 'license-upgrade-attempt');
+      const old = new Date(Date.now() - 7 * 3600000);
+      fs.utimesSync(marker, old, old);
+      revalidateIfStale({ configDir: tmpDir, fetcher, trust: beforeCutoff(s) });
+      assert.equal(c.length, 2);
+    });
+
+    it('does not retry a revoked license (recorded expiry) on every start', () => {
+      const s = makeSigner();
+      writeLicense(legacyFile({ expiresAt: new Date(Date.now() - 1000).toISOString() }), tmpDir);
+      const { c, fetcher } = calls();
+      revalidateIfStale({ configDir: tmpDir, fetcher, trust: beforeCutoff(s) });
+      assert.equal(c.length, 0);
+    });
+
+    it('does not fire when the attempt marker cannot be written (no unthrottled loop)', () => {
+      const s = makeSigner();
+      writeLicense(legacyFile(), tmpDir);
+      fs.mkdirSync(path.join(tmpDir, 'license-upgrade-attempt')); // a directory: the write fails
+      const { c, fetcher } = calls();
+      revalidateIfStale({ configDir: tmpDir, fetcher, trust: beforeCutoff(s) });
+      assert.equal(c.length, 0);
+    });
+
+    it('leaves a fresh file with a valid token alone', () => {
+      const s = makeSigner();
+      writeLicense(legacyFile({ token: s.sign(licenseClaims(KEY)) }), tmpDir);
+      const { c, fetcher } = calls();
+      revalidateIfStale({ configDir: tmpDir, fetcher, trust: beforeCutoff(s) });
+      assert.equal(c.length, 0);
+    });
+
+    it('leaves a fresh legacy file alone when the build embeds no keys (source checkout)', () => {
+      writeLicense(legacyFile(), tmpDir);
+      const { c, fetcher } = calls();
+      revalidateIfStale({ configDir: tmpDir, fetcher, trust: { keys: {}, legacyUntilMs: null } });
+      assert.equal(c.length, 0);
+    });
+
+    it('refreshes a file whose token has expired even though validatedAt is fresh', () => {
+      const s = makeSigner();
+      writeLicense(legacyFile({ token: s.sign(licenseClaims(KEY, { nowMs: Date.now() - 40 * DAY })) }), tmpDir);
+      const { c, fetcher } = calls();
+      revalidateIfStale({ configDir: tmpDir, fetcher, trust: beforeCutoff(s) });
+      assert.equal(c.length, 1);
+    });
+  });
+
+  describe('activate and revalidate', () => {
+    it('stores a verified token from activate', async () => {
+      const s = makeSigner();
+      const body = { activated: true, valid: true, license_key: { key: KEY }, meta: { variant_name: 'Team' }, token: s.sign(licenseClaims(KEY, { tier: 'team' })) };
+      const res = await activateLicense(KEY, { configDir: tmpDir, fetcher: okFetcher(body), trust: pastCutoff(s) });
+      assert.equal(res.success, true);
+      assert.equal(readLicense(tmpDir).token, body.token);
+      assert.equal(isLicensed('team', tmpDir, pastCutoff(s)), true);
+    });
+
+    it('does not store a token signed by an unknown key (fake server)', async () => {   // T7
+      const real = makeSigner();
+      const attacker = makeSigner();
+      const body = { activated: true, valid: true, meta: { variant_name: 'Team' }, token: attacker.sign(licenseClaims(KEY, { tier: 'team' })) };
+      await activateLicense(KEY, { configDir: tmpDir, fetcher: okFetcher(body), trust: pastCutoff(real) });
+      assert.equal(readLicense(tmpDir).token, undefined);
+      assert.equal(isLicensed('team', tmpDir, pastCutoff(real)), false);
+    });
+
+    it('grants nothing after the cutoff when a server answers without a token', async () => {   // T6
+      const s = makeSigner();
+      const body = { activated: true, valid: true, meta: { variant_name: 'Team' } };
+      const res = await activateLicense(KEY, { configDir: tmpDir, fetcher: okFetcher(body), trust: pastCutoff(s) });
+      assert.equal(res.success, true);
+      assert.equal(isLicensed('team', tmpDir, pastCutoff(s)), false);
+      assert.match(res.warning, /signed/i, 'user must be told the key will not unlock anything');
+    });
+
+    it('gives no warning when a token was stored, or before the cutoff', async () => {
+      const s = makeSigner();
+      const body = { activated: true, valid: true, meta: { variant_name: 'Pro' }, token: s.sign(licenseClaims(KEY)) };
+      const good = await activateLicense(KEY, { configDir: tmpDir, fetcher: okFetcher(body), trust: pastCutoff(s) });
+      assert.equal(good.warning, undefined);
+      const plain = { activated: true, valid: true, meta: { variant_name: 'Pro' } };
+      const early = await activateLicense(KEY, { configDir: tmpDir, fetcher: okFetcher(plain), trust: beforeCutoff(s) });
+      assert.equal(early.warning, undefined);
+    });
+
+    it('upgrades a legacy file to a token on revalidate', async () => {   // T10
+      const s = makeSigner();
+      writeLicense(legacyFile(), tmpDir);
+      const body = { valid: true, token: s.sign(licenseClaims(KEY)) };
+      await revalidateLicense({ configDir: tmpDir, fetcher: okFetcher(body), trust: pastCutoff(s) });
+      assert.equal(readLicense(tmpDir).token, body.token);
+      assert.equal(isLicensed('pro', tmpDir, pastCutoff(s)), true);
+    });
+
+    it('keeps the old token when revalidate answers without one', async () => {
+      const s = makeSigner();
+      const token = s.sign(licenseClaims(KEY));
+      writeLicense(legacyFile({ token }), tmpDir);
+      await revalidateLicense({ configDir: tmpDir, fetcher: okFetcher({ valid: true }), trust: pastCutoff(s) });
+      assert.equal(readLicense(tmpDir).token, token);
+    });
+
+    it('explicit valid:false revokes locally despite a live token', async () => {
+      const s = makeSigner();
+      writeLicense(legacyFile({ token: s.sign(licenseClaims(KEY)) }), tmpDir);
+      await revalidateLicense({ configDir: tmpDir, fetcher: okFetcher({ valid: false }), trust: pastCutoff(s) });
+      assert.equal(isLicensed('pro', tmpDir, pastCutoff(s)), false);
+    });
+
+    it('asks the TicketLens API for a token after a non-TL key validates at LemonSqueezy', async () => {
+      const s = makeSigner();
+      const lsKey = 'AAAA-BBBB-CCCC-DDDD';
+      const calls = [];
+      const fetcher = async (url, init) => {
+        calls.push(url);
+        if (url.includes('lemonsqueezy')) return { json: async () => ({ activated: true, valid: true, meta: { variant_name: 'Pro' } }) };
+        return { json: async () => ({ valid: true, token: s.sign(licenseClaims(lsKey)) }) };
+      };
+      await activateLicense(lsKey, { configDir: tmpDir, fetcher, trust: pastCutoff(s) });
+      assert.equal(calls.length, 2);
+      assert.match(calls[0], /lemonsqueezy/);
+      assert.equal(calls[1], `${DEFAULT_API_BASE}/v1/licenses/validate`);
+      assert.equal(isLicensed('pro', tmpDir, pastCutoff(s)), true);
+    });
+
+    it('a failed token fetch never fails the LemonSqueezy activation', async () => {
+      const s = makeSigner();
+      const fetcher = async (url) => {
+        if (url.includes('lemonsqueezy')) return { json: async () => ({ activated: true, valid: true, meta: { variant_name: 'Pro' } }) };
+        throw new Error('network down');
+      };
+      const res = await activateLicense('AAAA-BBBB-CCCC-DDDD', { configDir: tmpDir, fetcher, trust: beforeCutoff(s) });
+      assert.equal(res.success, true);
+      assert.equal(readLicense(tmpDir).token, undefined);
+    });
+
+    it('never asks the TicketLens API twice for a TL- key', async () => {
+      const s = makeSigner();
+      const calls = [];
+      const body = { activated: true, valid: true, meta: { variant_name: 'Pro' }, token: s.sign(licenseClaims(KEY)) };
+      await activateLicense(KEY, { configDir: tmpDir, fetcher: okFetcher(body, calls), trust: pastCutoff(s) });
+      assert.equal(calls.length, 1);
+    });
   });
 });
