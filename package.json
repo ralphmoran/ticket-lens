@@ -18,7 +18,7 @@
     "skills/jtb/scripts/fetch-my-tickets.mjs"
   ],
   "scripts": {
-    "test": "node --test 'skills/jtb/scripts/test/**/*.test.mjs'",
+    "test": "node --import ./skills/jtb/scripts/test/helpers/sandbox-home.mjs --test \"skills/jtb/scripts/test/**/*.test.mjs\"",
     "postinstall": "node scripts/postinstall.mjs",
     "prepublishOnly": "node scripts/preflight.mjs",
     "publish:beta": "node scripts/publish.mjs --tag=beta",
