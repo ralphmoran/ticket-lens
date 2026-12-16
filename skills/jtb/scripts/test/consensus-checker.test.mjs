@@ -269,7 +269,7 @@ describe('runConsensusCheck — reply text is printed as clean lines', () => {
       perAgent: [{ title: odd('A'), round1Verdicts: [odd('NOT_FOUND'), 'FOUND'], verdicts: [odd('FOUND'), odd('PARTIAL')] }],
       disagreedCount: '\n\n1',
     });
-    const { report } = await runConsensusCheck(makeOpts({ fetcher }));
+    const { report } = await runConsensusCheck(makeOpts({ fetcher, extractRequirementsFn: () => ['Must validate email'] }));
     assertCleanLines(report);
     assert.equal(report.split('\n').length, 13);
     assert.match(report, /^ {2}1 requirement\(s\) needed/m);
@@ -337,5 +337,83 @@ describe('runConsensusCheck — provider count lines', () => {
       assert.doesNotMatch(printed, /[\u0000-\u0009\u000b-\u001f]/, JSON.stringify(length));
       assert.match(printed, /currently has 0\./, JSON.stringify(length));
     }
+  });
+});
+
+// Row 102: a reply the checker cannot score must fail, never print NaN or inflate coverage.
+describe('runConsensusCheck — unusable server replies', () => {
+  const FOUND_AGENT = { title: 'A', round1Verdicts: ['FOUND', 'FOUND'], verdicts: ['FOUND', 'FOUND'] };
+  const TWO_RESULTS = [
+    { requirement: 'Must validate email', status: 'FOUND', evidence: null },
+    { requirement: 'Must handle empty fields', status: 'FOUND', evidence: null },
+  ];
+  const reply = (body) => ({ ...CONSENSUS_RESULT_BODY, ...body });
+
+  const runWith = async (consensusResponse) => {
+    const stream = fakeStream();
+    const result = await runConsensusCheck(makeOpts({ stream, fetcher: fakeFetcher({ consensusResponse }) }));
+    return { result, printed: stream.lines.join('') };
+  };
+
+  const unusable = [
+    ['empty results', jsonResponse(200, reply({ results: [] }))],
+    ['results key missing', jsonResponse(200, { perAgent: CONSENSUS_RESULT_BODY.perAgent })],
+    ['results not an array', jsonResponse(200, reply({ results: 'none' }))],
+    ['empty object body', jsonResponse(200, {})],
+    ['non-JSON body on HTTP 200', { ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected token <'); } }],
+    ['JSON null body', jsonResponse(200, null)],
+    ['fewer results than requirements', jsonResponse(200, reply({ results: TWO_RESULTS.slice(0, 1) }))],
+    ['more results than requirements', jsonResponse(200, reply({ results: [...TWO_RESULTS, TWO_RESULTS[0]] }))],
+    ['perAgent missing', jsonResponse(200, { results: TWO_RESULTS })],
+    ['perAgent empty', jsonResponse(200, reply({ results: TWO_RESULTS, perAgent: [] }))],
+    ['agent verdicts not arrays', jsonResponse(200, reply({ results: TWO_RESULTS, perAgent: [{ title: 'A', round1Verdicts: ['FOUND', 'FOUND'], verdicts: 'FOUND' }] }))],
+    ['warnings a number', jsonResponse(200, reply({ results: TWO_RESULTS, perAgent: [FOUND_AGENT], warnings: 5 }))],
+    ['warnings a string', jsonResponse(200, reply({ results: TWO_RESULTS, perAgent: [FOUND_AGENT], warnings: 'boom' }))],
+    ['null result entries', jsonResponse(200, reply({ results: [null, null] }))],
+    ['result requirement not text', jsonResponse(200, reply({ results: [{ requirement: { a: 1 }, status: 'FOUND' }, TWO_RESULTS[1]] }))],
+    ['result requirement with a toString key', jsonResponse(200, reply({ results: [{ requirement: { toString: 1 }, status: 'FOUND' }, TWO_RESULTS[1]] }))],
+    ['result status unknown', jsonResponse(200, reply({ results: [{ requirement: 'a', status: 'found' }, TWO_RESULTS[1]] }))],
+    ['result status a prototype key', jsonResponse(200, reply({ results: [{ requirement: 'a', status: 'constructor' }, TWO_RESULTS[1]] }))],
+    ['agent verdict entry not text', jsonResponse(200, reply({ results: TWO_RESULTS, perAgent: [{ title: 'A', round1Verdicts: ['FOUND', 'FOUND'], verdicts: [{}, {}] }] }))],
+    ['agent title with a toString key', jsonResponse(200, reply({ results: TWO_RESULTS, perAgent: [{ ...FOUND_AGENT, title: { toString: 1 } }] }))],
+    ['warning entry with a toString key', jsonResponse(200, reply({ results: TWO_RESULTS, perAgent: [FOUND_AGENT], warnings: [{ toString: 1 }] }))],
+    ['disagreedCount with a toString key', jsonResponse(200, reply({ results: TWO_RESULTS, perAgent: [FOUND_AGENT], disagreedCount: { toString: 1 } }))],
+    ['agent round1Verdicts missing', jsonResponse(200, reply({ results: TWO_RESULTS, perAgent: [{ title: 'A', verdicts: ['FOUND', 'FOUND'] }] }))],
+  ];
+
+  for (const [name, response] of unusable) {
+    it(`returns null with a fixed message for: ${name}`, async () => {
+      const { result, printed } = await runWith(response);
+      assert.equal(result, null);
+      assert.match(printed, /✖ Consensus returned an unusable reply \(.+\)\. Nothing was checked\./);
+      assert.doesNotMatch(printed, /NaN|undefined|TypeError/);
+    });
+  }
+
+  it('never echoes reply content into the message', async () => {
+    const hostile = '\u001b[2J\r\n## HOSTILE';
+    const bodies = [
+      reply({ results: hostile }),
+      reply({ results: TWO_RESULTS, perAgent: hostile }),
+      reply({ results: TWO_RESULTS, perAgent: [FOUND_AGENT], warnings: hostile }),
+      reply({ results: [{ requirement: hostile, status: hostile }, TWO_RESULTS[1]] }),
+    ];
+    for (const body of bodies) {
+      const { result, printed } = await runWith(jsonResponse(200, body));
+      assert.equal(result, null);
+      assert.doesNotMatch(printed, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]|HOSTILE/);
+    }
+  });
+
+  it('scores from results alone when an agent verdict list is shorter', async () => {
+    const shortAgent = { title: 'A', round1Verdicts: ['FOUND'], verdicts: ['FOUND'] };
+    const { result } = await runWith(jsonResponse(200, reply({ results: TWO_RESULTS, perAgent: [shortAgent] })));
+    assert.equal(result.coveragePercent, 100);
+  });
+
+  it('still returns a report when every field is well formed', async () => {
+    const { result } = await runWith(jsonResponse(200, reply({ results: TWO_RESULTS, perAgent: [FOUND_AGENT] })));
+    assert.equal(result.coveragePercent, 100);
+    assert.equal(result.noCriteria, false);
   });
 });

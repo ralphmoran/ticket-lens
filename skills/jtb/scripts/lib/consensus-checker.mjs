@@ -99,6 +99,32 @@ function formatConsensusReport({ ticketKey, results, perAgent, disagreedCount, s
   return { report: lines.join('\n'), coveragePercent };
 }
 
+const isText = (value) => typeof value === 'string';
+const isTextList = (value) => Array.isArray(value) && value.every(isText);
+
+/**
+ * Why a 200 reply cannot be scored, or null when it can. Reasons are fixed text:
+ * reply content never reaches the terminal. The backend returns one result per
+ * requirement (AiConsensusService::run), so any other count is a fault, and a
+ * short list would otherwise score 100% on the few results that came back.
+ * Every field the report prints must be text, or String() could throw on it.
+ * Coverage comes from `results` alone, so verdict list lengths only affect display.
+ */
+function unusableReplyReason(body, requirementCount) {
+  if (!body || typeof body !== 'object') return 'no reply body';
+  const { results, perAgent, warnings, disagreedCount } = body;
+  if (!Array.isArray(results) || results.length === 0) return 'no results';
+  if (results.length !== requirementCount) return 'result count does not match requirements';
+  const scorable = results.every(r => r && isText(r.requirement) && isText(r.status) && Object.hasOwn(STATUS_ICON, r.status));
+  if (!scorable) return 'malformed results';
+  if (!Array.isArray(perAgent) || perAgent.length === 0) return 'no agent breakdown';
+  const agentsOk = perAgent.every(a => a && isText(a.title) && isTextList(a.verdicts) && isTextList(a.round1Verdicts));
+  if (!agentsOk) return 'malformed agent breakdown';
+  if (warnings != null && !isTextList(warnings)) return 'malformed warnings';
+  if (disagreedCount != null && typeof disagreedCount !== 'number' && !isText(disagreedCount)) return 'malformed disagreed count';
+  return null;
+}
+
 async function fetchJson(url, { fetcher, timeoutMs, ...init }) {
   const res = await fetcher(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
   let body = null;
@@ -189,6 +215,12 @@ export async function runConsensusCheck({
       ?? (runRes.networkError?.name === 'TimeoutError' ? 'Request timed out.' : runRes.networkError?.message)
       ?? `HTTP ${runRes.status}`;
     stream.write(`  ✖ ${errorText(msg, MAX_REPLY_NOTE)}\n`);
+    return null;
+  }
+
+  const unusable = unusableReplyReason(runRes.body, requirements.length);
+  if (unusable) {
+    stream.write(`  ✖ Consensus returned an unusable reply (${unusable}). Nothing was checked.\n`);
     return null;
   }
 

@@ -5,6 +5,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { run } from '../fetch-ticket.mjs';
+import { runConsensusCheck } from '../lib/consensus-checker.mjs';
 import { writeNote } from '../lib/recall-vault.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -1139,6 +1140,90 @@ describe('compliance subcommand', () => {
       });
       assert.equal(process.exitCode, 1);
       process.exitCode = undefined;
+    });
+
+    // Row 102: a coverage figure that is not a finite number must fail the gate.
+    const runWithCoverage = async (coveragePercent, extra = {}) => {
+      const out = [];
+      const errChunks = [];
+      await run(['compliance', 'PROD-1234', '--consensus', '-y'], {
+        env: validEnv,
+        fetcher: mockFetcher,
+        configDir: NO_CONFIG,
+        print: (chunk) => out.push(chunk),
+        printErr: (chunk) => errChunks.push(chunk),
+        runConsensusCheck: async () => ({ report: '  Coverage report', coveragePercent, ...extra }),
+      });
+      const exitCode = process.exitCode;
+      process.exitCode = undefined;
+      return { exitCode, stdout: out.join(''), stderr: errChunks.join('') };
+    };
+
+    it('exits 1 with a message when coverage is NaN', async () => {
+      const { exitCode, stdout, stderr } = await runWithCoverage(NaN);
+      assert.equal(exitCode, 1);
+      assert.match(stderr, /coverage/i);
+      assert.doesNotMatch(stdout, /Coverage report/, 'an unscored report must not reach stdout');
+    });
+
+    it('exits 1 when the runner returns no coveragePercent', async () => {
+      const { exitCode } = await runWithCoverage(undefined);
+      assert.equal(exitCode, 1);
+    });
+
+    it('exits 1 when the non-consensus runner also returns a non-finite coverage', async () => {
+      const errChunks = [];
+      await run(['compliance', 'PROD-1234'], {
+        env: validEnv,
+        fetcher: mockFetcher,
+        configDir: NO_CONFIG,
+        print: () => {},
+        printErr: (chunk) => errChunks.push(chunk),
+        runComplianceCheck: async () => ({ report: '  Coverage report', coveragePercent: NaN }),
+      });
+      const exitCode = process.exitCode;
+      process.exitCode = undefined;
+      assert.equal(exitCode, 1);
+      assert.match(errChunks.join(''), /coverage/i);
+    });
+
+    it('still exits 0 for no acceptance criteria, whatever the coverage value', async () => {
+      for (const coveragePercent of [0, NaN, undefined]) {
+        const { exitCode, stdout } = await runWithCoverage(coveragePercent, { noCriteria: true });
+        assert.equal(exitCode, undefined, String(coveragePercent));
+        assert.match(stdout, /Coverage report/);
+      }
+    });
+
+    it('exits 1 end to end when the real checker gets an empty results reply', async () => {
+      const server = async (url) => {
+        const body = String(url).includes('/v1/ai-provider-roles')
+          ? { roles: [{ kind: 'consensus', providers: [{ id: 1 }, { id: 2 }] }] }
+          : { results: [], perAgent: [], disagreedCount: 0, warnings: [] };
+        return { ok: true, status: 200, json: async () => body };
+      };
+      const out = [];
+      const errChunks = [];
+      await run(['compliance', 'PROD-1234', '--consensus', '-y'], {
+        env: validEnv,
+        fetcher: mockFetcher,
+        configDir: NO_CONFIG,
+        print: (chunk) => out.push(chunk),
+        printErr: (chunk) => errChunks.push(chunk),
+        runConsensusCheck: (o) => runConsensusCheck({
+          ...o,
+          fetcher: server,
+          cliToken: 'tl_test_token',
+          isLicensedFn: () => true,
+          extractRequirementsFn: () => ['Must validate email', 'Must handle empty fields'],
+          findLinkedCommitsFn: () => ({ commits: [], branches: [], diff: '+validate(email)' }),
+        }),
+      });
+      const exitCode = process.exitCode;
+      process.exitCode = undefined;
+      assert.equal(exitCode, 1);
+      assert.doesNotMatch(out.join(''), /NaN/);
+      assert.match(errChunks.join(''), /unusable reply/);
     });
   });
 });
