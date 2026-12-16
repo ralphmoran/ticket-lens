@@ -736,7 +736,15 @@ export async function run(args, envOrOpts = process.env, fetcher = globalThis.fe
     });
 
     if (complianceResult === null) {
-      // License/usage gate — showUpgradePrompt already wrote to stderr
+      // License gate, declined prompt or unusable reply — the runner already wrote the reason to stderr
+      process.exitCode = 1;
+      return;
+    }
+
+    // NaN and undefined compare false against any threshold, which would pass the gate.
+    // Checked before printing so an unscored report never reaches stdout.
+    if (!complianceResult.noCriteria && !Number.isFinite(complianceResult.coveragePercent)) {
+      printErrFn('Error: compliance returned no usable coverage figure.\n');
       process.exitCode = 1;
       return;
     }
