@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_CONFIG_DIR } from './config.mjs';
 import { cleanTicketFields } from './ticket-clean.mjs';
+import { sanitizeUntrustedBlock } from './ansi.mjs';
 export const BRIEF_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours (default)
 export const DEFAULT_BRIEF_TTL = '4h'; // human-readable default for display/config
 
@@ -94,7 +95,7 @@ export function readSummaryCache(ticketKey, profileName, configDir = DEFAULT_CON
   if (!fs.existsSync(filePath)) return null;
   try {
     const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    return typeof data.summary === 'string' ? data.summary : null;
+    return typeof data.summary === 'string' ? sanitizeUntrustedBlock(data.summary) : null;
   } catch {
     return null;
   }

@@ -1,16 +1,20 @@
+import { cleanStrings, sanitizeUntrustedText } from './ansi.mjs';
+
 const INDENT = '        ';
 
 /**
  * Formats a collision list from the /v1/triage/collisions API response.
  *
- * @param {object[]} collisions
+ * @param {object[]} received
  * @param {object}   [opts]
  * @param {boolean}  [opts.plain]  Suppress ANSI (forced when not TTY)
  * @param {boolean}  [opts.isTTY] Enable ANSI escape sequences
  * @param {boolean}  [opts.json]  Emit raw JSON instead of text
  * @returns {string}
  */
-export function formatCollisions(collisions, { plain = false, isTTY = false, json = false } = {}) {
+export function formatCollisions(received, { plain = false, isTTY = false, json = false } = {}) {
+  // Teammates choose these names, branches and paths.
+  const collisions = cleanStrings(received, sanitizeUntrustedText);
   if (json) return JSON.stringify(collisions, null, 2) + '\n';
 
   const useAnsi = isTTY && !plain;

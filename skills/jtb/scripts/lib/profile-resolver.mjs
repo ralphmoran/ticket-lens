@@ -60,6 +60,13 @@ export function saveDefault(name, configDir = DEFAULT_CONFIG_DIR) {
   invalidateProfilesCache(configDir);
 }
 
+/** A server team record with the two fields that get printed made safe. */
+export const sanitizeTeam = (team) => ({
+  ...team,
+  name: sanitizeUntrustedText(team.name),
+  ...(team.role !== undefined && { role: sanitizeUntrustedText(team.role) }),
+});
+
 // Team list synced from /v1/profiles — used to resolve a typed team name to
 // its id in `ticketlens profiles set-team` without a live network call.
 // Not credentials (the resulting recallTeamId is — see saveProfileRecallTeamId).
@@ -67,17 +74,16 @@ export function saveTeams(teams, configDir = DEFAULT_CONFIG_DIR) {
   mkdirSync(configDir, { recursive: true });
   const profilesPath = join(configDir, 'profiles.json');
   const config = loadProfiles(configDir) || { profiles: {} };
-  // A team's name is server-supplied and traces back to another user's own
-  // account name (Group::createForOwner) — unfiltered, attacker-influenceable
-  // text. Sanitized here, at the single write path, so every consumer
-  // (picker, banners, set-team messages) is safe without having to remember to.
-  config.teams = teams.map(t => ({ ...t, name: sanitizeUntrustedText(t.name) }));
+  // Team names and roles come from the server. They are cleaned here, at the
+  // single write path, so stored records hold printable text only.
+  config.teams = teams.map(sanitizeTeam);
   writeFileSync(profilesPath, JSON.stringify(config, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
   invalidateProfilesCache(configDir);
 }
 
 export function loadTeams(configDir = DEFAULT_CONFIG_DIR) {
-  return loadProfiles(configDir)?.teams ?? [];
+  // Cleaned on read too: an older version may have stored these less strictly.
+  return (loadProfiles(configDir)?.teams ?? []).map(sanitizeTeam);
 }
 
 // Opt-in CLI error/diagnostic reporting (49e) — global, not per-profile: one

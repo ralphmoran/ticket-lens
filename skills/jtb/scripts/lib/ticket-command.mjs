@@ -23,7 +23,7 @@ import { TICKET_KEY_PATTERN, normalizeTicketKey } from './cli.mjs';
 import { scoreCandidates } from './duplicate-scorer.mjs';
 import { attachmentCapFor, attachmentLimitNotice, PAID_MAX_ATTACHMENTS } from './attachment-caps.mjs';
 import { singleLine, errorText } from './ticket-brief-fields.mjs';
-import { createStyler } from './ansi.mjs';
+import { createStyler, sanitizeUntrustedText } from './ansi.mjs';
 
 export function parseFlag(cmdArgs, name) {
   return cmdArgs.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -117,6 +117,9 @@ export function classifyWriteFailure(err) {
   }
   return { kind: 'terminal', status: err.status, details: err.details };
 }
+
+// Option names come from the tracker's admin.
+const validOptionsHint = (names) => (names?.length ? ` Valid options: ${names.map(sanitizeUntrustedText).join(', ')}.` : '');
 
 export function formatWriteFailure(ticketKey, err) {
   const classification = classifyWriteFailure(err);
@@ -215,7 +218,7 @@ function formatFieldError(field, info) {
   if (info instanceof Error) return `${field} (${errorText(info)})`;
   if (info?.reason === 'not-found') {
     const list = info.missing ?? info.options ?? [];
-    return `${field} (not found${list.length ? `: ${list.join(', ')}` : ''})`;
+    return `${field} (not found${list.length ? `: ${list.map(sanitizeUntrustedText).join(', ')}` : ''})`;
   }
   if (info?.reason === 'not-supported') return `${field} (Jira would not accept it here: a team-managed project or not an epic)`;
   if (info?.reason === 'empty') return `${field} (must not be empty)`;
@@ -409,7 +412,7 @@ export async function runTicketTransitionList(cmdArgs, {
       return { ok: true, options: [] };
     }
     stream.write(`  Valid transitions for ${s.brand(s.bold(ticketKey))}:\n\n`);
-    for (const o of options) stream.write(`    ${s.brand('●')} ${o.name}\n`);
+    for (const o of options) stream.write(`    ${s.brand('●')} ${sanitizeUntrustedText(o.name)}\n`);
     stream.write(cliHints
       ? `\n  Run again with --target="<name>" --confirm to execute.\n`
       : `\n  Call again with target="<name>" and confirm: true to execute.\n`);
@@ -474,13 +477,13 @@ export async function runTicketTransition(cmdArgs, {
     const result = await adapter.transition(ticketKey, target);
     if (!result.executed) {
       safeRelease(releaseActionFn, ticketKey, 'transition', configDir);
-      const optionsHint = result.options?.length ? ` Valid options: ${result.options.map(o => o.name).join(', ')}.` : '';
-      stream.write(`  Not transitioned — ${result.reason}.${optionsHint}\n`);
+      const optionsHint = validOptionsHint(result.options?.map(o => o.name));
+      stream.write(`  Not transitioned — ${sanitizeUntrustedText(result.reason)}.${optionsHint}\n`);
       return { ok: false, reason: result.reason };
     }
     logActionFn({ ticketKey, action: 'transition', actor, tracker: adapter.type, detail: { to: result.to } }, { configDir });
     const s = createStyler({ isTTY: stream.isTTY });
-    stream.write(`  ${s.green('✔')} ${s.brand(s.bold(ticketKey))} transitioned to ${s.bold(`"${result.to}"`)}.\n`);
+    stream.write(`  ${s.green('✔')} ${s.brand(s.bold(ticketKey))} transitioned to ${s.bold(`"${sanitizeUntrustedText(result.to)}"`)}.\n`);
     return { ok: true };
   } catch (err) {
     safeRelease(releaseActionFn, ticketKey, 'transition', configDir);
@@ -599,7 +602,7 @@ export async function runTicketAssign(cmdArgs, {
       const result = await adapter.assignToSelf(ticketKey);
       logActionFn({ ticketKey, action: 'assign', actor, tracker: adapter.type, detail: { assignee: result.assignee } }, { configDir });
       const s = createStyler({ isTTY: stream.isTTY });
-      stream.write(`  ${s.green('✔')} ${s.brand(s.bold(ticketKey))} assigned to ${s.bold(result.assignee)}.\n`);
+      stream.write(`  ${s.green('✔')} ${s.brand(s.bold(ticketKey))} assigned to ${s.bold(sanitizeUntrustedText(result.assignee))}.\n`);
       return { ok: true };
     } catch (err) {
       safeRelease(releaseActionFn, ticketKey, 'assign', configDir);
@@ -633,14 +636,14 @@ export async function runTicketAssign(cmdArgs, {
 
   if (candidates.length > 1) {
     stream.write(`  ${candidates.length} users match "${to}" — narrow the query:\n\n`);
-    for (const c of candidates) stream.write(`    ${s.brand('●')} ${c.displayName}  ${s.dim(c.accountId ?? c.name)}\n`);
+    for (const c of candidates) stream.write(`    ${s.brand('●')} ${sanitizeUntrustedText(c.displayName)}  ${s.dim(sanitizeUntrustedText(c.accountId ?? c.name))}\n`);
     return { ok: false };
   }
 
   const [candidate] = candidates;
 
   if (!cmdArgs.includes('--confirm')) {
-    stream.write(`  Match: ${s.bold(candidate.displayName)}  ${s.dim(candidate.accountId ?? candidate.name)}\n`);
+    stream.write(`  Match: ${s.bold(sanitizeUntrustedText(candidate.displayName))}  ${s.dim(sanitizeUntrustedText(candidate.accountId ?? candidate.name))}\n`);
     stream.write(cliHints
       ? `\n  Run again with --to="${to}" --confirm to execute.\n`
       : `\n  Call again with to="${to}" and confirm: true to execute.\n`);
@@ -658,7 +661,7 @@ export async function runTicketAssign(cmdArgs, {
   try {
     await adapter.assignToUser(ticketKey, candidate);
     logActionFn({ ticketKey, action: 'assign', actor, tracker: adapter.type, detail: { assignee: candidate.displayName, accountId: candidate.accountId, name: candidate.name } }, { configDir });
-    stream.write(`  ${s.green('✔')} ${s.brand(s.bold(ticketKey))} assigned to ${s.bold(candidate.displayName)}.\n`);
+    stream.write(`  ${s.green('✔')} ${s.brand(s.bold(ticketKey))} assigned to ${s.bold(sanitizeUntrustedText(candidate.displayName))}.\n`);
     return { ok: true };
   } catch (err) {
     safeRelease(releaseActionFn, ticketKey, 'assign', configDir);
@@ -795,7 +798,7 @@ export async function runTicketLinkList(cmdArgs, {
       // doesn't have to guess direction. GitHub/Linear still hand back
       // plain strings (no inward/outward phrase pair to show).
       const line = typeof t === 'string' ? t : `${t.name} — ${sourceKey} ${t.outward ?? t.name} ${targetKey}`;
-      stream.write(`    ${s.brand('●')} ${line}\n`);
+      stream.write(`    ${s.brand('●')} ${sanitizeUntrustedText(line)}\n`);
     }
     stream.write('\n');
     if (adapter.type === 'github') {
@@ -906,8 +909,8 @@ export async function runTicketLink(cmdArgs, {
     const result = await adapter.linkTo(sourceKey, targetKey, type);
     if (!result.executed) {
       safeRelease(releaseActionFn, cooldownKey, 'link', configDir);
-      const optionsHint = result.options?.length ? ` Valid options: ${result.options.join(', ')}.` : '';
-      stream.write(`  Not linked — ${result.reason}.${optionsHint}\n`);
+      const optionsHint = validOptionsHint(result.options);
+      stream.write(`  Not linked — ${sanitizeUntrustedText(result.reason)}.${optionsHint}\n`);
       return { ok: false, reason: result.reason };
     }
     logActionFn({ ticketKey: sourceKey, action: 'link', actor, tracker: adapter.type, detail: { targetKey, type } }, { configDir });

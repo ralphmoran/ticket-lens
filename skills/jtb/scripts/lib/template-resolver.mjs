@@ -4,6 +4,7 @@
  * Custom team templates require a CLI token and are fetched from /v1/templates.
  */
 
+import { sanitizeUntrustedText } from './ansi.mjs';
 import { getApiBase } from './sync.mjs';
 
 export const SYSTEM_TEMPLATES = [
@@ -104,7 +105,7 @@ export async function resolveTemplate(slug, { token, fetcher = globalThis.fetch 
     } else {
       const found = apiTemplates.find(t => t.slug === slug);
       if (found) return found;
-      const available = apiTemplates.map(t => t.slug).join(', ');
+      const available = apiTemplates.map(t => sanitizeUntrustedText(t.slug)).join(', ');
       throw new Error(
         `Template "${slug}" not found. Available templates: ${available}.\n` +
         `  To create custom templates, go to Admin → Brief Templates in your TicketLens Console.`,

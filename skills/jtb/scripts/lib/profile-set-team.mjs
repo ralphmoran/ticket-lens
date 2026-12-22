@@ -9,7 +9,7 @@
  * never a blind write either: an unresolvable name errors instead of
  * storing an id that doesn't exist.
  */
-import { createStyler } from './ansi.mjs';
+import { createStyler, sanitizeUntrustedText } from './ansi.mjs';
 import { loadProfiles, loadTeams, saveProfileRecallTeamId, findClosest } from './profile-resolver.mjs';
 import { promptSelect } from './select-prompt.mjs';
 import { DEFAULT_CONFIG_DIR } from './config.mjs';
@@ -41,7 +41,9 @@ export async function runProfilesSetTeam(profileName, teamName, {
 
   let team;
   if (teamName) {
-    team = teams.find(t => t.name === teamName);
+    // Stored names are cleaned, so the typed one is compared the same way.
+    const wanted = sanitizeUntrustedText(teamName);
+    team = teams.find(t => t.name === wanted);
     if (!team) {
       const suggestion = findClosest(teamName, teams.map(t => t.name));
       stream.write(`  ${s.red('✖')} "${teamName}" isn't one of your synced teams.\n`);

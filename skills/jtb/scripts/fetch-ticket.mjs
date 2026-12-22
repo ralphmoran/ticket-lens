@@ -216,7 +216,7 @@ async function applySummarize(brief, args, opts, configDir, conn, licensedFn, up
     return brief + `\n\n${divider}\n─── AI Summary ${'─'.repeat(45)}\n${summary}\n${divider}\n`;
   } catch (err) {
     const onErrorFn = opts.onError ?? ((msg) => process.stderr.write(msg + '\n'));
-    onErrorFn(`Could not generate summary: ${err.message}`);
+    onErrorFn(`Could not generate summary: ${errorText(err)}`);
     return brief;
   }
 }
@@ -248,7 +248,7 @@ async function applyHandoff(ticket, args, opts, configDir, licensedFn, upgradeFn
     return `## Handoff Brief — ${ticket.key}\n\n${body}\n`;
   } catch (err) {
     const onErrorFn = opts.onError ?? ((msg) => process.stderr.write(msg + '\n'));
-    onErrorFn(`Could not generate handoff brief: ${err.message}`);
+    onErrorFn(`Could not generate handoff brief: ${errorText(err)}`);
     process.exitCode = 1;
     return null;
   }
