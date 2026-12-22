@@ -238,6 +238,7 @@ describe('team names that change when cleaned', () => {
   test('an existing profile keeps its name, so its credentials stay linked', () => withDir(async (configDir) => {
     saveToken(configDir);
     writeFileSync(join(configDir, 'profiles.json'), JSON.stringify({ profiles: { 'Ops \u2699\uFE0F': { baseUrl: 'https://acme.atlassian.net' } } }));
+    writeFileSync(join(configDir, 'team-jira-meta.json'), JSON.stringify({ group_name: 'Ops \u2699\uFE0F' }));
     await applyTeamConfigOnLogin({ configDir, fetcher: reply() });
     assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(configDir, 'profiles.json'), 'utf8')).profiles), ['Ops \u2699\uFE0F']);
   }));
@@ -269,4 +270,119 @@ describe('a reply that is not JSON', () => {
       return true;
     });
   });
+});
+
+describe('cleaned names never choose between two records', () => {
+  const HOST = 'https://acme.atlassian.net';
+  const profilesOf = (dir) => JSON.parse(readFileSync(join(dir, 'profiles.json'), 'utf8')).profiles;
+  const seedProfiles = (dir, profiles) => writeFileSync(join(dir, 'profiles.json'), JSON.stringify({ profiles }));
+  const seedMeta = (dir, group_name) => writeFileSync(join(dir, 'team-jira-meta.json'), JSON.stringify({ group_name }));
+  const sync = (configDir, group_name, fn = applyTeamConfigOnLogin, updated_at = 'now') => {
+    saveToken(configDir);
+    return fn({ configDir, fetcher: jsonFetch({ group_name, jira_base_url: HOST, auth_type: 'cloud', updated_at }) });
+  };
+
+  test('a personal profile that only looks like the team name is left alone', () => withDir(async (dir) => {
+    seedProfiles(dir, { 'work\u200B': { baseUrl: 'https://mine.atlassian.net' } });
+    await sync(dir, 'work');
+    assert.equal(profilesOf(dir)['work\u200B'].baseUrl, 'https://mine.atlassian.net');
+    assert.equal(profilesOf(dir).work.baseUrl, HOST);
+  }));
+
+  for (const [name, fn] of [['login', applyTeamConfigOnLogin], ['update check', checkTeamJiraConfigUpdate]]) {
+    test(`the recorded team profile is reused on every ${name}`, () => withDir(async (dir) => {
+      seedProfiles(dir, { 'Ops \u2699\uFE0F': { baseUrl: HOST } });
+      seedMeta(dir, 'Ops \u2699\uFE0F');
+      for (const stamp of ['one', 'two']) await sync(dir, 'Ops \u2699\uFE0F', fn, stamp);
+      assert.deepEqual(Object.keys(profilesOf(dir)), ['Ops \u2699\uFE0F']);
+    }));
+
+    test(`a team name that cleans to a personal profile name is kept apart on ${name}`, () => withDir(async (dir) => {
+      seedProfiles(dir, { work: { baseUrl: 'https://mine.atlassian.net' } });
+      for (const stamp of ['one', 'two']) await sync(dir, 'work\u200B', fn, stamp);
+      assert.equal(profilesOf(dir).work.baseUrl, 'https://mine.atlassian.net');
+      assert.deepEqual(Object.keys(profilesOf(dir)), ['work', 'work (team)']);
+    }));
+  }
+
+  test('a suffix on a name at the cap is still reported', () => withDir(async (dir) => {
+    seedProfiles(dir, { ['a'.repeat(99)]: { baseUrl: 'https://mine.atlassian.net' } });
+    assert.equal((await sync(dir, `\u200B${'a'.repeat(99)}`)).groupName, `${'a'.repeat(99)} (team)`);
+  }));
+
+  test('profiles that already carry the suffix are left alone', () => withDir(async (dir) => {
+    const mine = { baseUrl: 'https://mine.atlassian.net' };
+    seedProfiles(dir, { work: mine, 'work (team)': mine, 'work (team 2)': mine });
+    await sync(dir, 'work\u200B', applyTeamConfigOnLogin, 'one');
+    await sync(dir, 'work\u200B', checkTeamJiraConfigUpdate, 'two');
+    const profiles = profilesOf(dir);
+    assert.deepEqual(Object.keys(profiles), ['work', 'work (team)', 'work (team 2)', 'work (team 3)']);
+    for (const key of ['work', 'work (team)', 'work (team 2)']) assert.equal(profiles[key].baseUrl, mine.baseUrl);
+  }));
+
+  test('a long name that ends in a space after the cap is reused', () => withDir(async (dir) => {
+    const name = `\u200B${'a'.repeat(99)} tail`;
+    await sync(dir, name, applyTeamConfigOnLogin, 'one');
+    await sync(dir, name, checkTeamJiraConfigUpdate, 'two');
+    assert.equal(Object.keys(profilesOf(dir)).length, 1);
+  }));
+
+  test('the login result names the profile that was written', () => withDir(async (dir) => {
+    seedProfiles(dir, { work: { baseUrl: 'https://mine.atlassian.net' } });
+    assert.equal((await sync(dir, 'work\u200B')).groupName, 'work (team)');
+  }));
+
+  for (const [label, serverName] of [['', 'Ops \u2699\uFE0F'], [' longer than the cap', `\u200B${'a'.repeat(120)}`]]) {
+    test(`a profile stored under the exact server name${label} is reused`, () => withDir(async (dir) => {
+      const key = serverName.slice(0, 100);
+      seedProfiles(dir, { [key]: { baseUrl: HOST } });
+      await sync(dir, serverName);
+      assert.deepEqual(Object.keys(profilesOf(dir)), [key]);
+    }));
+  }
+
+  test('the recorded team profile wins over a personal one with the clean name', () => withDir(async (dir) => {
+    seedProfiles(dir, { 'Ops \u2699': { baseUrl: 'https://mine.atlassian.net' }, 'Ops \u2699\uFE0F': { baseUrl: HOST } });
+    seedMeta(dir, 'Ops \u2699\uFE0F');
+    await sync(dir, 'Ops \u2699\uFE0F');
+    assert.equal(profilesOf(dir)['Ops \u2699'].baseUrl, 'https://mine.atlassian.net');
+  }));
+
+  const twins = [{ id: 1, name: 'Ops\u200B', role: 'member' }, { id: 2, name: 'Ops', role: 'manager' }];
+  const setTeam = async (dir, teamName, opts = {}) => {
+    saveTeams(opts.teams ?? twins, dir);
+    const seen = { out: '', chosen: null };
+    await runProfilesSetTeam('work', teamName, {
+      configDir: dir,
+      stream: { isTTY: opts.isTTY, write: (s) => { seen.out += s; } },
+      loadProfilesFn: () => ({ profiles: { work: {} } }),
+      saveProfileRecallTeamIdFn: (_profile, id) => { seen.chosen = id; },
+      promptSelectFn: opts.pick,
+    });
+    process.exitCode = 0;
+    return seen;
+  };
+
+  test('a typed name matching two teams is refused and lists both', () => withDir(async (dir) => {
+    const { chosen, out } = await setTeam(dir, 'Ops');
+    assert.equal(chosen, null);
+    assert.match(out, /matches 2 teams/);
+    assert.match(out, /member, id 1/);
+    assert.match(out, /manager, id 2/);
+  }));
+
+  test('team ids are printed clean', () => withDir(async (dir) => {
+    const teams = [{ id: '1\x1b[2J', name: 'Ops', role: 'member' }, { id: 2, name: 'Ops', role: 'member' }];
+    const { out } = await setTeam(dir, 'Ops', { teams });
+    assert.doesNotMatch(out, /\x1b\[2J/);
+    assert.match(out, /in a terminal/);
+  }));
+
+  test('the list and the picker show ids for teams sharing a name', () => withDir(async (dir) => {
+    assert.match((await setTeam(dir, undefined)).out, /Ops \(manager, id 2\)/);
+    let items;
+    const { chosen } = await setTeam(dir, undefined, { isTTY: true, pick: async (list) => { items = list; return 1; } });
+    assert.deepEqual(items.map((i) => i.sublabel), ['member, id 1', 'manager, id 2']);
+    assert.equal(chosen, 2);
+  }));
 });
