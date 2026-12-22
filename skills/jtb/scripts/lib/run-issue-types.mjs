@@ -1,4 +1,5 @@
 import { DEFAULT_CONFIG_DIR, timeAgo } from './config.mjs';
+import { errorText } from './ticket-brief-fields.mjs';
 import { resolveConnection } from './profile-resolver.mjs';
 import { resolveAdapter } from './resolve-adapter.mjs';
 import { readMetadataCache, writeMetadataCache, METADATA_TTL_MS, SINGLE_PROJECT_TTL_MS, isFresh, mergeProjectIssueTypes } from './ticket-metadata-cache.mjs';
@@ -80,7 +81,7 @@ async function runSingleProject({ print, warn, format, projectKey, forceRefresh,
   try {
     types = await adapter.listIssueTypes(projectKey);
   } catch (err) {
-    warn(`  Could not fetch issue types: ${err.message}\n`);
+    warn(`  Could not fetch issue types: ${errorText(err)}\n`);
     process.exitCode = 1;
     return { ok: false };
   }
@@ -201,7 +202,7 @@ export async function runIssueTypes(args = [], opts = {}) {
       issueTypesByProject[p.key] = await adapter.listIssueTypes(p.key);
     }
   } catch (err) {
-    warn(`  Could not fetch issue types: ${err.message}\n`);
+    warn(`  Could not fetch issue types: ${errorText(err)}\n`);
     process.exitCode = 1;
     return { ok: false };
   }

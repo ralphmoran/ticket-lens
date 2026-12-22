@@ -2,7 +2,7 @@ import { readCliToken } from './cli-auth.mjs';
 import { formatCollisions } from './collision-reporter.mjs';
 import { DEFAULT_CONFIG_DIR } from './config.mjs';
 import { apiBase, warnIfInsecure } from './api-utils.mjs';
-import { red, yellow, bold, cyan, dim } from './ansi.mjs';
+import { red, yellow, bold, cyan, dim, sanitizeUntrustedText } from './ansi.mjs';
 
 const COLLISIONS_PATH = '/v1/triage/collisions';
 
@@ -55,7 +55,7 @@ export async function runCollisions(args = [], opts = {}) {
     const { collisions = [], message } = await res.json();
 
     if (message && collisions.length === 0) {
-      print(jsonFlag ? formatCollisions([], { json: true }) : message + '\n');
+      print(jsonFlag ? formatCollisions([], { json: true }) : sanitizeUntrustedText(message) + '\n');
       return { ok: true };
     }
 

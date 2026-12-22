@@ -1,3 +1,4 @@
+import { sanitizeUntrustedBlock } from './ansi.mjs';
 import { apiBase } from './api-utils.mjs';
 
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
@@ -20,10 +21,11 @@ const DEFAULT_MAX_TOKENS = 256;
 export async function summarize({ brief, mode, credentials = null, cliToken = null, fetcher = globalThis.fetch, timeoutMs = 30_000, prompt, maxTokens, provider, ticketKey }) {
   const effectivePrompt = prompt ?? DEFAULT_PROMPT;
   const effectiveMaxTokens = maxTokens ?? DEFAULT_MAX_TOKENS;
-  if (mode === 'byok') {
-    return byok({ brief, credentials, fetcher, timeoutMs, prompt: effectivePrompt, maxTokens: effectiveMaxTokens, provider });
-  }
-  return cloud({ brief, ticketKey, cliToken, fetcher, timeoutMs });
+  const reply = mode === 'byok'
+    ? await byok({ brief, credentials, fetcher, timeoutMs, prompt: effectivePrompt, maxTokens: effectiveMaxTokens, provider })
+    : await cloud({ brief, ticketKey, cliToken, fetcher, timeoutMs });
+  // A model repeats what tickets say, so its reply is outside text too.
+  return sanitizeUntrustedBlock(reply);
 }
 
 async function byok({ brief, credentials, fetcher, timeoutMs, prompt, maxTokens, provider }) {

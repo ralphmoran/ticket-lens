@@ -13,10 +13,11 @@ import {
   saveTeams,
   loadTeams,
   invalidateProfilesCache,
+  sanitizeTeam,
 } from './profile-resolver.mjs';
 import { DEFAULT_CONFIG_DIR } from './config.mjs';
 import { apiBase } from './api-utils.mjs';
-import { createStyler, sanitizeUntrustedText } from './ansi.mjs';
+import { createStyler } from './ansi.mjs';
 
 export const getApiBase     = () => apiBase();
 // Strip the api. subdomain to get the console base URL (e.g. api.ticketlens.app → ticketlens.app)
@@ -179,9 +180,9 @@ export async function checkTeamMembershipUpdate({ configDir = DEFAULT_CONFIG_DIR
 
   // Sanitized immediately on receipt — remoteTeams feeds both the banner
   // text below (built before saveTeams' own sanitization would ever run)
-  // and the persisted cache, so both must see the cleaned name.
+  // and the persisted cache, so both must see the cleaned fields.
   const remoteTeams = (Array.isArray(json?.teams) ? json.teams : [])
-    .map(t => ({ ...t, name: sanitizeUntrustedText(t.name) }));
+    .map(sanitizeTeam);
   const localTeams  = loadTeams(configDir);
   const localIds    = new Set(localTeams.map(t => t.id));
   const remoteIds   = new Set(remoteTeams.map(t => t.id));

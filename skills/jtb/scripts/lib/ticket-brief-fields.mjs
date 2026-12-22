@@ -13,7 +13,7 @@
  */
 
 import { escapeLeadingHeading } from './config.mjs';
-import { sanitizeUntrustedText } from './ansi.mjs';
+import { sanitizeUntrustedText, sanitizeUntrustedBlock, stripInvisible } from './ansi.mjs';
 
 // Display caps: how much of a ticket's labels a brief shows. A presentation choice.
 // They equal the push caps in ticket-payload.mjs today, but the two may differ.
@@ -23,25 +23,6 @@ export const MAX_PHRASE_LENGTH = 100;
 
 const ELLIPSIS = '…';
 
-// C0 and C1 controls and DEL, except tab and newline: a body keeps its layout
-// but can no longer carry terminal escape sequences (ESC, OSC, BEL) or a bare CR.
-const BLOCK_CONTROL_CHARS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
-
-// Characters that draw nothing: direction overrides and isolates, zero-width
-// marks, the byte order mark, tag characters, fillers, variation selectors.
-// One in front of a marker hides it from the line-start escapes below while a
-// reader still sees the marker. Removed first, so every later rule sees the
-// text as displayed. Exception: a joiner or non-joiner (U+200D, U+200C) between
-// two letters or marks stays, since it shapes Persian and Indic words; it can
-// never precede a marker at a line start. A neighbour that is itself removed
-// (a variation selector is a mark) does not count, so cleaning twice equals
-// cleaning once. Cost: joined emoji split (family, tag flags, VS16 heart).
-const SHAPING_NEIGHBOUR = String.raw`[[\p{L}\p{M}]--\p{Default_Ignorable_Code_Point}]`;
-const INVISIBLE_CHARS = new RegExp(
-  String.raw`(?!(?<=${SHAPING_NEIGHBOUR})[\u200C\u200D]${SHAPING_NEIGHBOUR})\p{Default_Ignorable_Code_Point}`,
-  'gv',
-);
-
 const WHITESPACE_RUN = /\s+/g;
 
 // Line starts that other code reads as structure, so a body must never begin a line with one:
@@ -50,7 +31,7 @@ const WHITESPACE_RUN = /\s+/g;
 const STRUCTURE_LINE_START = /^(?:-{3,}|={3,}|\[\d+\]|\*\*(?:Type|Relation):\*\*)/gm;
 
 /**
- * Untrusted text as one clean line: invisible characters (INVISIBLE_CHARS) are
+ * Untrusted text as one clean line: invisible characters (see stripInvisible) are
  * removed, every whitespace run (newlines, \r, U+2028/2029, tabs, NBSP) becomes
  * one space, then control characters are removed, then the spaces they leave
  * behind are collapsed, then it is trimmed
@@ -61,14 +42,14 @@ const STRUCTURE_LINE_START = /^(?:-{3,}|={3,}|\[\d+\]|\*\*(?:Type|Relation):\*\*
  * @returns {string}
  */
 export function singleLine(value, maxLength = Infinity) {
-  const flat = String(value ?? '').replace(INVISIBLE_CHARS, '').replace(WHITESPACE_RUN, ' ');
+  const flat = stripInvisible(String(value ?? '')).replace(WHITESPACE_RUN, ' ');
   const text = sanitizeUntrustedText(flat).replace(WHITESPACE_RUN, ' ').trim();
   // UTF-16 length is never below the character count, so a short string needs no code-point split.
   if (text.length <= maxLength) return text;
   const chars = Array.from(text);
   if (chars.length <= maxLength) return text;
   // The cut can part a joiner from the letter after it; it goes, as it would on a second pass.
-  return `${chars.slice(0, maxLength - 1).join('')}${ELLIPSIS}`.replace(INVISIBLE_CHARS, '');
+  return stripInvisible(`${chars.slice(0, maxLength - 1).join('')}${ELLIPSIS}`);
 }
 
 const MAX_ERROR_TEXT_LENGTH = 200;
@@ -97,7 +78,7 @@ export function errorText(err, max = MAX_ERROR_TEXT_LENGTH) {
  * @returns {string}
  */
 export function blockText(value) {
-  const clean = String(value ?? '').replace(INVISIBLE_CHARS, '').replace(BLOCK_CONTROL_CHARS, '');
+  const clean = sanitizeUntrustedBlock(String(value ?? ''));
   return escapeLeadingHeading(clean).replace(STRUCTURE_LINE_START, '\\$&');
 }
 

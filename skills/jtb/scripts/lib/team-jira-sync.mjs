@@ -6,6 +6,7 @@
 
 import { writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { sanitizeUntrustedText } from './ansi.mjs';
 import { readCliToken } from './cli-auth.mjs';
 import { saveProfile, loadProfiles } from './profile-resolver.mjs';
 import { apiBase } from './api-utils.mjs';
@@ -76,6 +77,12 @@ function teamConfigToCliProfile(apiData) {
   return profile;
 }
 
+// The team manager chooses this name; it becomes a local profile name.
+const teamProfileName = (value) => sanitizeUntrustedText(String(value ?? '')).trim().slice(0, 100);
+
+// A profile saved before names were cleaned keeps its key, and so its credentials.
+const teamProfileKey = (profiles, name) => Object.keys(profiles).find((key) => teamProfileName(key) === name) ?? name;
+
 /**
  * Writes team config to the named profile without touching credentials.
  * Carries forward `allowPrivateIp` from the existing LOCAL profile only —
@@ -88,13 +95,15 @@ function teamConfigToCliProfile(apiData) {
  */
 async function applyTeamJiraConfig(groupName, profileData, configDir) {
   try {
-    const existing = loadProfiles(configDir)?.profiles?.[groupName];
+    const profiles = loadProfiles(configDir)?.profiles ?? {};
+    const key = teamProfileKey(profiles, groupName);
+    const existing = profiles[key];
     const sameHost = existing?.baseUrl && profileData.baseUrl &&
       hostnameOf(existing.baseUrl) === hostnameOf(profileData.baseUrl);
     const merged = (existing?.allowPrivateIp && sameHost)
       ? { ...profileData, allowPrivateIp: true }
       : profileData;
-    await saveProfile(groupName, merged, null, configDir);
+    await saveProfile(key, merged, null, configDir);
     return { ok: true };
   } catch (e) {
     return { error: 'save-failed', message: e.message };
@@ -125,7 +134,7 @@ export async function checkTeamJiraConfigUpdate({ configDir = DEFAULT_CONFIG_DIR
     return { updated: false };
   }
 
-  const groupName = String(apiData.group_name ?? '').trim().slice(0, 100);
+  const groupName = teamProfileName(apiData.group_name);
   if (!groupName || /^(__proto__|constructor|prototype)$/.test(groupName)) {
     return { updated: false, error: 'invalid-group-name' };
   }
@@ -153,7 +162,7 @@ export async function checkTeamJiraConfigUpdate({ configDir = DEFAULT_CONFIG_DIR
     ? ` (${changedFields.join(', ')} changed)`
     : '';
 
-  const banner = `⚠ Team Jira config updated by manager (${apiData.updated_at})${detail}.`;
+  const banner = `⚠ Team Jira config updated by manager (${sanitizeUntrustedText(String(apiData.updated_at))})${detail}.`;
 
   return { updated: true, banner, groupName };
 }
@@ -173,7 +182,7 @@ export async function applyTeamConfigOnLogin({ configDir = DEFAULT_CONFIG_DIR, f
   // Free tier / no token / network error — silently skip (not a blocker for login)
   if (apiData.error) return { ok: false, error: apiData.error };
 
-  const groupName = String(apiData.group_name ?? '').trim().slice(0, 100);
+  const groupName = teamProfileName(apiData.group_name);
   if (!groupName || /^(__proto__|constructor|prototype)$/.test(groupName)) {
     return { ok: false, error: 'invalid-group-name' };
   }

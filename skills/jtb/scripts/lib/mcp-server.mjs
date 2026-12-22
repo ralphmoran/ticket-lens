@@ -21,6 +21,7 @@
 
 import readline from 'node:readline';
 import { DEFAULT_CONFIG_DIR, getVersion } from './config.mjs';
+import { errorText } from './ticket-brief-fields.mjs';
 import { runDoctor } from './doctor-command.mjs';
 import { runNoteAdd, runNotePatch, runNoteDelete } from './note-command.mjs';
 import { runRecall } from './recall-command.mjs';
@@ -159,7 +160,7 @@ async function callTriage(args, { configDir, runTriageFn }) {
       stream: errCapture,
     });
   } catch (err) {
-    return { isError: true, content: [{ type: 'text', text: err.message }] };
+    return { isError: true, content: [{ type: 'text', text: errorText(err) }] };
   }
   if (args.digest === true) {
     if (errCapture.text) {
@@ -814,7 +815,7 @@ async function handleMessage(raw, deps) {
       const result = await handleToolsCall(params, deps);
       return jsonRpcResult(id, result);
     } catch (err) {
-      return jsonRpcError(id ?? null, -32603, `Internal error: ${err.message}`);
+      return jsonRpcError(id ?? null, -32603, `Internal error: ${errorText(err)}`);
     }
   }
 

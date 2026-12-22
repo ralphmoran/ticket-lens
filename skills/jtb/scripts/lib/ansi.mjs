@@ -89,16 +89,51 @@ export const isStyled     = () => defaultStyler.enabled;
 export const ANSI_RE = /\x1b\[[0-9;]*m/g;
 export function stripAnsi(s) { return s.replace(ANSI_RE, ''); }
 
-// Strips ALL C0/C1 control characters and DEL — not just this app's own SGR
-// color codes (stripAnsi above only covers ESC [ ... m, not the broader
+// C0 and C1 controls and DEL, plus the line and paragraph separators.
+const CONTROL_CHARS = /[\x00-\x1f\x7f-\x9f\u2028\u2029]/g;
+
+// C0 and C1 controls and DEL, except tab and newline: a body keeps its layout
+// but can no longer carry terminal escape sequences (ESC, OSC, BEL) or a bare CR.
+const BLOCK_CONTROL_CHARS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
+
+// Characters that draw nothing: direction overrides and isolates, zero-width
+// marks, the byte order mark, tag characters, fillers, variation selectors.
+// One in front of a marker hides it from the line-start escapes (blockText) while
+// a reader still sees the marker. Removed first, so every later rule sees the
+// text as displayed. Exception: a joiner or non-joiner (U+200D, U+200C) between
+// two letters or marks stays, since it shapes Persian and Indic words; it can
+// never precede a marker at a line start. A neighbour that is itself removed
+// (a variation selector is a mark) does not count, so cleaning twice equals
+// cleaning once. Cost: joined emoji split (family, tag flags, VS16 heart).
+const SHAPING_NEIGHBOUR = String.raw`[[\p{L}\p{M}]--\p{Default_Ignorable_Code_Point}]`;
+const INVISIBLE_CHARS = new RegExp(
+  String.raw`(?!(?<=${SHAPING_NEIGHBOUR})[\u200C\u200D]${SHAPING_NEIGHBOUR})\p{Default_Ignorable_Code_Point}`,
+  'gv',
+);
+
+/** `text` without the characters that draw nothing; see INVISIBLE_CHARS. */
+export const stripInvisible = (text) => text.replace(INVISIBLE_CHARS, '');
+
+// Invisible characters go first: a joiner beside a control character is not shaping a word.
+const clean = (s, controls) => (typeof s === 'string' ? stripInvisible(s).replace(controls, '') : '');
+
+// Strips ALL control characters and invisible characters — not just this app's
+// own SGR color codes (stripAnsi above only covers ESC [ ... m, not the broader
 // escape grammar: OSC, cursor movement, etc.). Apply to any server-supplied
-// string before it ever reaches a terminal write — e.g. a Console team name,
-// which is attacker-controlled (any self-registered user's account name)
-// and unfiltered server-side beyond a bare length check.
+// string before it ever reaches a terminal write or an AI. Spacing is kept.
 export function sanitizeUntrustedText(s) {
-  if (typeof s !== 'string') return '';
-  return Array.from(s).filter((ch) => {
-    const code = ch.codePointAt(0);
-    return !((code >= 0x00 && code <= 0x1f) || (code >= 0x7f && code <= 0x9f));
-  }).join('');
+  return clean(s, CONTROL_CHARS);
+}
+
+/** The same for multi-line text: newlines, tabs and U+2028/2029 breaks stay. */
+export function sanitizeUntrustedBlock(s) {
+  return clean(s, BLOCK_CONTROL_CHARS);
+}
+
+/** A copy of a parsed server reply with `cleanText` applied to every string value. */
+export function cleanStrings(value, cleanText) {
+  if (typeof value === 'string') return cleanText(value);
+  if (Array.isArray(value)) return value.map((item) => cleanStrings(item, cleanText));
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cleanStrings(item, cleanText)]));
 }
