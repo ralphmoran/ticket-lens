@@ -397,13 +397,15 @@ Origin: user asked for high-value Jira, Linear and Git features, then Console se
 User directive: every CLI feature below also ships as an MCP tool. MCP surface goes 24 to 27 tools.
 On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-version`.
 
-53. **`ticketlens why <file[:lines]>`: show the ticket behind code.** Filed 2026-11-02, ROADMAP 74.
+53. ~~**`ticketlens why <file[:lines]>`: show the ticket behind code.**~~ Filed 2026-11-02, ROADMAP 74.
     - Gap: `commit-linker.mjs` maps ticket to commits; nothing maps code to ticket.
     - Flow: git blame, commit SHAs, ticket keys, briefs plus Recall notes.
     - Output: one token-budgeted brief answering why this code exists.
     - MCP: ships as a `why` tool; agents check intent before editing legacy code.
     - Works for Jira, Linear and GitHub keys found in commits, branches, squash titles.
-    - Open: cap blamed commits per range; handle commits with no ticket key.
+    - DONE 2026-12-22, ticket-lens@56db7f6, merged in PR 8, not yet published.
+    - Pro tier; no JSON in v1.
+    - Caps: 10 commits, 3 tickets; keyless commits show `no ticket key`.
     - Proposed tier: Pro.
 
 54. **`ticketlens release <from>..<to>`: changelog and release readiness from git.** Filed 2026-11-02, ROADMAP 75.
