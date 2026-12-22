@@ -325,6 +325,11 @@ Build only what paying customers or market demand requires.
 | 100 | ~~Bug~~ | ~~**Read the Sprint field by schema, not a fixed id (backlog #79)**~~ | **Shipped 2026-12-11, `ticket-lens@838ed64`, published `ticketlens@0.43.20` (beta).** Briefs now find the Sprint field by schema, so sites with another field id show their sprint. Jira Server and Data Center sprint text is read too. | Medium |
 | 101 | ~~Bug~~ | ~~**Keep test runs out of the real config folder (backlog #80)**~~ | **DONE 2026-12-15, `ticket-lens@2e7c8c5`, merged in PR 5, not yet published.** `npm test` now runs every test process under a temporary `HOME`. The suite no longer writes cached briefs, triage history or drift files into `~/.ticketlens`. | ~~Small~~ |
 | 102 | ~~Bug~~ | ~~**Fail the consensus gate when no results come back (backlog #81)**~~ | **DONE 2026-12-15, `ticket-lens@312bf3f`, merged in PR 5, not yet published.** `compliance --consensus` now exits 1 on an empty or malformed server reply, with a fixed message. | ~~Small~~ |
+| 103 | Bug | **Production nginx cannot serve uploaded avatars (backlog #82)** | **Filed 2026-12-22, not started.** nginx does not mount `app-storage`, and the deploy never runs `storage:link`. | Small |
+| 104 | Hardening | **Run migrations before new code serves traffic (backlog #83)** | **Filed 2026-12-22, not started.** `deploy.sh` starts new containers first, then migrates. | Small |
+| 105 | Chore | **Build frontend assets inside the production image (backlog #84)** | **Filed 2026-12-22, not started.** Assets are built by hand on the host, and old files accumulate. | Medium |
+| 106 | Chore | **Set the nginx server name without editing a tracked file (backlog #85)** | **Filed 2026-12-22, not started.** `nginx/nginx.conf` ships `YOUR_DOMAIN_HERE`. | Small |
+| 107 | Hardening | **Make health checks prove the stack works (backlog #86)** | **Filed 2026-12-22, not started.** `/v1/health` ignores database and Redis; `app`, `reverb`, `queue` have no healthcheck. | Small |
 
 ---
 
@@ -433,8 +438,8 @@ Phase D:   Multi-tracker + Enterprise
 | **GATE** | | | | **50+ Pro, 10+ Teams?** |
 | C.0 | — | 13 | — | Console foundation ✅ complete (built in parallel with B.7) |
 | C | 7-9 | 28 | Months 6-10 | SaaS revenue, hosting costs begin — Iter. 8-9 largely built; Iter. 7 cloud sync pending validation gate |
-| D | 10-12 | 67 | Month 12+ | Enterprise + multi-tracker |
+| D | 10-12 | 79 | Month 12+ | Enterprise + multi-tracker |
 | Parked | — | 3 | — | — |
-| **Total** | | **160** | | |
+| **Total** | | **172** | | |
 
-Items count every table row, sub-items included. Recounted 2026-11-09; row 92 added 2026-11-11; row 94 added 2026-11-12.
+Items count every table row, sub-items included. Recounted 2026-11-09; row 92 added 2026-11-11; row 94 added 2026-11-12. Rows 103-107 added and Phase D recounted 2026-12-22.

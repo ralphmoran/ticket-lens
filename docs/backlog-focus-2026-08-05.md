@@ -657,3 +657,18 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Effect: a site with another Sprint field id shows no sprint in briefs and `triage --sprint`.
     - Wanted: look the id up once per site, as `plan` does in `jira-plan-client.mjs`.
     - Fine on corenexus today: its Sprint field is `customfield_10020`.
+
+82. **Production nginx cannot serve uploaded avatars.** Filed 2026-12-22, ROADMAP 103.
+    - nginx does not mount `app-storage`, and the deploy never runs `storage:link`.
+
+83. **Run migrations before new code serves traffic.** Filed 2026-12-22, ROADMAP 104.
+    - `deploy.sh` starts new containers first, then migrates.
+
+84. **Build frontend assets inside the production image.** Filed 2026-12-22, ROADMAP 105.
+    - Assets are built by hand on the host, and old files accumulate.
+
+85. **Set the nginx server name without editing a tracked file.** Filed 2026-12-22, ROADMAP 106.
+    - `nginx/nginx.conf` ships `YOUR_DOMAIN_HERE`.
+
+86. **Make health checks prove the stack works.** Filed 2026-12-22, ROADMAP 107.
+    - `/v1/health` ignores database and Redis; `app`, `reverb`, `queue` have no healthcheck.
