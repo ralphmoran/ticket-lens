@@ -4,6 +4,8 @@
  * All operations require a CLI token (set via `ticketlens login`).
  */
 
+import { cleanStrings, sanitizeUntrustedBlock } from './ansi.mjs';
+import { errorText } from './ticket-brief-fields.mjs';
 import { confirmDestructive } from './confirm.mjs';
 
 const SUPPORTED_PROVIDERS = ['groq', 'anthropic', 'openai'];
@@ -43,10 +45,12 @@ async function fetchApi(config, path, method = 'GET', body = null) {
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
     try { msg = (await res.json()).error ?? msg; } catch {}
-    throw new Error(msg);
+    throw new Error(errorText(msg));
   }
 
-  return res.json();
+  // A parse error quotes the reply, so it is cleaned like any other server text.
+  const data = await res.json().catch((err) => { throw new Error(errorText(err)); });
+  return cleanStrings(data, sanitizeUntrustedBlock);
 }
 
 export async function listCloudKeys(config) {

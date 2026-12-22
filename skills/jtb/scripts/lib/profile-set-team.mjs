@@ -9,7 +9,7 @@
  * never a blind write either: an unresolvable name errors instead of
  * storing an id that doesn't exist.
  */
-import { createStyler } from './ansi.mjs';
+import { createStyler, sanitizeUntrustedText } from './ansi.mjs';
 import { loadProfiles, loadTeams, saveProfileRecallTeamId, findClosest } from './profile-resolver.mjs';
 import { promptSelect } from './select-prompt.mjs';
 import { DEFAULT_CONFIG_DIR } from './config.mjs';
@@ -39,9 +39,25 @@ export async function runProfilesSetTeam(profileName, teamName, {
     return;
   }
 
+  // Two teams can share a name; their ids tell them apart.
+  const nameCount = (name) => teams.filter(t => t.name === name).length;
+  const details = (t) => (nameCount(t.name) > 1 ? `${t.role}, id ${sanitizeUntrustedText(String(t.id))}` : t.role);
+  const listTeams = (list) => {
+    for (const t of list) stream.write(`    ${s.cyan(t.name)} ${s.dim(`(${details(t)})`)}\n`);
+  };
+
   let team;
   if (teamName) {
-    team = teams.find(t => t.name === teamName);
+    // Stored names are cleaned, so the typed one is compared the same way.
+    const wanted = sanitizeUntrustedText(teamName);
+    const matches = teams.filter(t => t.name === wanted);
+    if (matches.length > 1) {
+      stream.write(`  ${s.red('✖')} "${wanted}" matches ${matches.length} teams. Run without a team name in a terminal to pick one:\n`);
+      listTeams(matches);
+      process.exitCode = 1;
+      return;
+    }
+    [team] = matches;
     if (!team) {
       const suggestion = findClosest(teamName, teams.map(t => t.name));
       stream.write(`  ${s.red('✖')} "${teamName}" isn't one of your synced teams.\n`);
@@ -51,11 +67,11 @@ export async function runProfilesSetTeam(profileName, teamName, {
     }
   } else if (!stream.isTTY) {
     stream.write(`  ${s.red('✖')} No team specified. Pass a team name, or run this interactively to pick one:\n`);
-    for (const t of teams) stream.write(`    ${s.cyan(t.name)} ${s.dim(`(${t.role})`)}\n`);
+    listTeams(teams);
     process.exitCode = 1;
     return;
   } else {
-    const items = teams.map(t => ({ label: t.name, sublabel: t.role }));
+    const items = teams.map(t => ({ label: t.name, sublabel: details(t) }));
     const index = await promptSelectFn(items, { stream });
     if (index === null) {
       stream.write(`  ${s.dim('Cancelled.')}\n`);
