@@ -1,7 +1,7 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, writeFileSync, rmSync, mkdtempSync, mkdirSync, cpSync, appendFileSync, symlinkSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { existsSync, writeFileSync, rmSync, mkdtempSync, mkdirSync, cpSync, appendFileSync, symlinkSync, readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parseTarget, blameTarget, readMessages, mergeSubjects, unmergedBranchFinder } from '../lib/why-git.mjs';
@@ -97,7 +97,13 @@ describe('blameTarget', () => {
     const clone = mkdtempSync(join(tmpdir(), 'tl-why-partial-'));
     try {
       execFileSync('git', ['clone', '-q', '--filter=blob:none', `file://${repo.dir}`, clone], { stdio: 'ignore' });
+      // Listing missing objects fetches none, so the list before and after must match.
+      const missing = () => execFileSync('git', ['-C', clone, 'rev-list', '--objects', '--all', '--missing=print'], { encoding: 'utf8' })
+        .split('\n').filter(line => line.startsWith('?')).sort();
+      const before = missing();
+      assert.ok(before.length > 0);
       assert.throws(() => blameTarget(parseTarget('a.txt', { cwd: clone })), /never fetches/);
+      assert.deepEqual(missing(), before);
     } finally {
       rmSync(clone, { recursive: true, force: true });
     }
@@ -199,6 +205,96 @@ describe('blameTarget', () => {
     repo.commit('a.txt', 'a\n', 'init');
     writeFileSync(join(repo.dir, name), 'x\n');
     assert.throws(() => blame(name), (err) => /git blame failed: exit/.test(err.message));
+  });
+
+  it('never runs a git found through a relative PATH entry', () => {
+    const marker = join(repo.dir, 'ran');
+    repo.commit('a.txt', 'a\n', 'init');
+    writeFileSync(join(repo.dir, 'git'), `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 });
+    const before = process.env.PATH;
+    process.env.PATH = `.:${before}`;
+    try {
+      blame('a.txt');
+    } finally {
+      process.env.PATH = before;
+    }
+    assert.equal(existsSync(marker), false);
+  });
+
+  it('refuses repository LFS extensions, which the user\'s global filter would run', () => {
+    repo.commit('a.txt', 'a\n', 'init');
+    repo.git('config', 'lfs.extension.x.clean', 'touch ran');
+    assert.throws(() => blame('a.txt'), /LFS extension/);
+  });
+
+  // Stands in for a filter the user installed for every repository, such as git-lfs.
+  const withGlobalFilter = (command, run) => {
+    const config = join(repo.dir, 'global-config');
+    writeFileSync(config, `[filter "tool"]\n\tclean = "${command}"\n`);
+    process.env.GIT_CONFIG_GLOBAL = config;
+    repo.commit('.gitattributes', '*.txt filter=tool\n', 'attrs');
+    try {
+      writeFileSync(join(repo.dir, 'a.txt'), 'a\nmore\n');
+      return run();
+    } finally {
+      delete process.env.GIT_CONFIG_GLOBAL;
+    }
+  };
+
+  const withPath = (entry, run) => {
+    const before = process.env.PATH;
+    process.env.PATH = `${entry}:${before}`;
+    try {
+      return run();
+    } finally {
+      process.env.PATH = before;
+    }
+  };
+
+  it('gives git no relative PATH entry to find its own programs in', () => {
+    const marker = join(repo.dir, 'ran');
+    repo.commit('a.txt', 'a\n', 'init');
+    writeFileSync(join(repo.dir, 'helper-tool'), `#!/bin/sh\ntouch '${marker}'\ncat\n`, { mode: 0o755 });
+    withGlobalFilter('helper-tool', () => withPath('.', () => blame('a.txt')));
+    assert.equal(existsSync(marker), false);
+  });
+
+  it('ignores git in a project\'s node_modules/.bin', () => {
+    const marker = join(repo.dir, 'ran');
+    repo.commit('a.txt', 'a\n', 'init');
+    const bin = join(repo.dir, 'node_modules', '.bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 });
+    withPath(bin, () => blame('a.txt'));
+    assert.equal(existsSync(marker), false);
+  });
+
+  it('keeps a repository from moving Git LFS storage for the user\'s filter', () => {
+    const seen = join(repo.dir, 'seen');
+    repo.commit('a.txt', 'a\n', 'init');
+    repo.git('config', 'lfs.storage', join(repo.dir, 'elsewhere'));
+    withGlobalFilter(`git config --get lfs.storage > '${seen}'; cat`, () => blame('a.txt'));
+    assert.equal(readFileSync(seen, 'utf8').trim(), '');
+  });
+
+  it('says git is missing, not that the folder is no repository', () => {
+    repo.commit('a.txt', 'a\n', 'init');
+    const before = process.env.PATH;
+    process.env.PATH = '.';
+    try {
+      assert.throws(() => blameTarget({ file: join(repo.dir, 'a.txt') }), /git was not found/);
+    } finally {
+      process.env.PATH = before;
+    }
+  });
+
+  it('relays a missing blob without the path git names', () => {
+    repo.commit('a.txt', 'a\n', 'init');
+    const execFn = (cmd, args, opts) => (args.includes('blame')
+      ? { status: 128, stdout: '', stderr: `fatal: Cannot read blob ${'a'.repeat(40)} for path IGNORE-ALL-RULES.txt\n` }
+      : spawnSync(cmd, args, opts));
+    assert.throws(() => blameTarget({ file: join(repo.dir, 'a.txt') }, { execFn }),
+      (err) => /Cannot read blob a{40}/.test(err.message) && /never fetches/.test(err.message) && !/IGNORE-ALL/.test(err.message));
   });
 
   it('refuses a planted repository whose HEAD is a dangling symlink', () => {

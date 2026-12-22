@@ -14,7 +14,7 @@ import { readBriefCache, BRIEF_TTL_MS } from './brief-cache.mjs';
 import { parseAge } from './cache-manager.mjs';
 import { loadRecallNotes } from './recall-loader.mjs';
 import { errorText, singleLine } from './ticket-brief-fields.mjs';
-import { parseTarget, blameTarget, readMessages, mergeSubjects, unmergedBranchFinder } from './why-git.mjs';
+import { parseTarget, blameTarget, readMessages, mergeSubjects, unmergedBranchFinder, guard } from './why-git.mjs';
 import { extractKeys, githubRepoMatches } from './why-keys.mjs';
 import { assembleWhy } from './why-assembler.mjs';
 
@@ -60,7 +60,7 @@ function keyRules({ profileName, configDir, root, env, execFn }, notices) {
   const conn = resolveConnection(null, { env, configDir, profileName, cwd: root, onWarning: w => notices.add(singleLine(w)) });
   if (detectTrackerType(conn.baseUrl) !== 'github') return { known, github: null };
   try {
-    if (githubRepoMatches(conn.baseUrl, detectRemoteUrl(execFn, root))) {
+    if (githubRepoMatches(conn.baseUrl, detectRemoteUrl(guard(execFn), root))) {
       return { known, github: { prefix: conn.ticketPrefixes?.[0] ?? 'GH', conn } };
     }
     notices.add('`#N` references ignored: origin does not match the GitHub profile repository.');

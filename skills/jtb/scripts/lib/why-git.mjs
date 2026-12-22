@@ -4,8 +4,8 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { accessSync, constants, existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { detectBase } from './branch-scanner.mjs';
 import { runGit } from './git-exec.mjs';
 import { singleLine } from './ticket-brief-fields.mjs';
@@ -29,8 +29,38 @@ const FILTER_KEY_RE = /^filter\.([\s\S]*)\.(?:clean|process|required)$/;
 const REPO_SCOPES = new Set(['local', 'worktree']);
 
 // No transport at all: in a partial clone, git would otherwise fetch through repo-named commands.
-const guard = (execFn) => (cmd, args, opts) =>
-  execFn(cmd, [...SAFE_CONFIG, ...args], { ...opts, env: { ...process.env, GIT_ALLOW_PROTOCOL: '', GIT_NO_LAZY_FETCH: '1' } });
+function isRunnable(file) {
+  try {
+    accessSync(file, constants.X_OK);
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+// A bare name is looked up in the working directory on Windows, and through relative PATH
+// entries anywhere. Both can be inside the repository being read, as can a package's bin folder.
+const PROJECT_BIN_RE = /[\\/]node_modules[\\/]\.bin[\\/]*$/;
+const trustedPathDirs = () => (process.env.PATH ?? '').split(delimiter)
+  .filter(dir => isAbsolute(dir) && !PROJECT_BIN_RE.test(dir));
+
+function installedGit() {
+  const name = process.platform === 'win32' ? 'git.exe' : 'git';
+  const found = trustedPathDirs().map(dir => join(dir, name)).find(isRunnable);
+  if (!found) throw new Error('git was not found in any absolute PATH directory.');
+  return found;
+}
+
+// git starts its own programs (filters, for one) through PATH, so it gets the same short list.
+function childEnv() {
+  // Windows spells the variable `Path`; a second spelling would not replace it.
+  const key = Object.keys(process.env).find(name => name.toUpperCase() === 'PATH') ?? 'PATH';
+  return { ...process.env, [key]: trustedPathDirs().join(delimiter), GIT_ALLOW_PROTOCOL: '', GIT_NO_LAZY_FETCH: '1' };
+}
+
+/** Wraps a spawn so git reads a repository without running anything that repository names. */
+export const guard = (execFn) => (cmd, args, opts) =>
+  execFn(cmd === 'git' ? installedGit() : cmd, [...SAFE_CONFIG, ...args], { ...opts, env: childEnv() });
 
 /** Switches off filter drivers the repository itself defines; the user's own stay on. */
 function repoFilterOverrides(git, cwd) {
@@ -41,18 +71,27 @@ function repoFilterOverrides(git, cwd) {
   }
   const fields = result.stdout.split('\0');
   const drivers = new Set();
+  const extra = [];
   for (let i = 0; i + 1 < fields.length; i += 2) {
-    const name = REPO_SCOPES.has(fields[i]) && fields[i + 1].match(FILTER_KEY_RE)?.[1];
+    if (!REPO_SCOPES.has(fields[i])) continue;
+    // git-lfs runs these from its own global filter, so switching off repo filters misses them.
+    const key = fields[i + 1].toLowerCase();
+    // An empty value puts git-lfs back on its default, inside the repository's own folder.
+    if (key === 'lfs.storage') extra.push('-c', 'lfs.storage=');
+    if (key.startsWith('lfs.extension.')) {
+      throw new Error('Refusing a repository that defines a Git LFS extension: it names a program to run.');
+    }
+    const name = fields[i + 1].match(FILTER_KEY_RE)?.[1];
     // The empty name is a real driver too, so test for a match, not for a truthy name.
     if (typeof name === 'string') drivers.add(name);
   }
-  return [...drivers].flatMap((name) => {
+  return [...extra, ...[...drivers].flatMap((name) => {
     // `-c` splits at the first "=", and bytes that are not UTF-8 cannot be passed back.
     if (name.includes('=') || name.includes('\uFFFD')) {
       throw new Error(`Repository filter "${singleLine(name, 60)}" cannot be disabled safely.`);
     }
     return ['-c', `filter.${name}.clean=`, '-c', `filter.${name}.process=`, '-c', `filter.${name}.required=false`];
-  });
+  })];
 }
 
 /**
@@ -74,13 +113,15 @@ function refusePlantedRepo(dir) {
 
 // Many of git's messages quote a file the repository chooses, so only these are relayed.
 const RELAYED_FAILURES_RE = /^fatal: (no such path .+ in \S+|file .+ has only \d+ lines?|transport '[a-z+-]+' not allowed|could not fetch [0-9a-f]+ from promisor remote)$/;
+// Only the object name: the path that follows is the repository's own choice.
+const MISSING_BLOB_RE = /^fatal: (Cannot read blob [0-9a-f]+) for path /;
 
 function blameFailure({ error, stderr, status }, file) {
   if (error) return singleLine(error.message, 300);
   // git repeats the file name, and one holding a line break could forge any line here.
   const lines = /[\x00-\x1f]/.test(file) ? [] : String(stderr ?? '').split('\n');
-  const known = lines.find(line => RELAYED_FAILURES_RE.test(line));
-  if (known) return singleLine(known.slice('fatal: '.length), 300);
+  const known = lines.map(line => RELAYED_FAILURES_RE.exec(line) ?? MISSING_BLOB_RE.exec(line)).find(Boolean);
+  if (known) return singleLine(known[1], 300);
   if (lines.some(line => /^fatal: invalid object name/.test(line))) return 'blame.ignoreRevsFile is not a list of revisions';
   return `exit ${status}. Run git blame on the file to see why.`;
 }
@@ -147,6 +188,8 @@ export function blameTarget({ file, start, end }, { execFn = spawnSync } = {}) {
   const git = guard(execFn);
   const dir = dirname(file);
   refusePlantedRepo(dir);
+  // Looked up here too, so a missing git is not reported as a missing repository.
+  installedGit();
   const root = runGit(git, ['rev-parse', '--show-toplevel'], dir)?.trim();
   if (!root) throw new Error(`Not a git repository: ${dir}`);
 
@@ -159,7 +202,7 @@ export function blameTarget({ file, start, end }, { execFn = spawnSync } = {}) {
   const result = git('git', args, { ...BLAME_OPTS, cwd: dir });
   if (result.error || result.status !== 0) {
     // git's own message for a partial clone that needs objects it may not fetch here.
-    const hint = /not allowed|promisor/i.test(result.stderr ?? '') ? ' (`why` never fetches: fetch the missing objects first)' : '';
+    const hint = /not allowed|promisor|Cannot read blob/i.test(result.stderr ?? '') ? ' (`why` never fetches: fetch the missing objects first)' : '';
     throw new Error(`git blame failed: ${blameFailure(result, file)}${hint}`);
   }
 
