@@ -277,7 +277,7 @@ export async function run(args, envOrOpts = process.env, fetcher = globalThis.fe
         newArgs.push(`--profile=${picked}`);
         return run(newArgs, { ...opts, env, fetcher, configDir });
       }
-    } else {
+    } else if (!conn.notice) { // a withheld secret was already explained
       const noProfiles = !loadProfiles(configDir)?.profiles;
       const msg = noProfiles
         ? 'Error: Could not determine Jira profile.\nRun `ticketlens init` to set up your connection.'

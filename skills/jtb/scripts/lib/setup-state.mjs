@@ -7,7 +7,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_CONFIG_DIR } from './config.mjs';
-import { loadProfiles, loadCredentials } from './profile-resolver.mjs';
+import { loadProfiles, credentialsFor } from './profile-resolver.mjs';
 import { readCliToken } from './cli-auth.mjs';
 
 export function detectSetupState({ configDir = DEFAULT_CONFIG_DIR } = {}) {
@@ -26,8 +26,10 @@ export function detectSetupState({ configDir = DEFAULT_CONFIG_DIR } = {}) {
     return { status: 'fresh', profileCount: 0, missingCredentials: [], hasDefault: false, loggedIn, corrupt };
   }
 
-  const creds = loadCredentials(configDir);
-  const missingCredentials = profileNames.filter(name => !creds[name]);
+  const missingCredentials = profileNames.filter((name) => {
+    const { apiToken, pat } = credentialsFor(name, config.profiles[name], configDir);
+    return !apiToken && !pat;
+  });
   const hasDefault = profileNames.length === 1 || Boolean(config.default && config.profiles[config.default]);
   const status = missingCredentials.length > 0 || !hasDefault ? 'pending' : 'ready';
 

@@ -584,7 +584,8 @@ export async function run(args, envOrOpts = process.env, fetcher = globalThis.fe
 
     const hasAuthPr = connPr.pat || (connPr.email && connPr.apiToken);
     if (!connPr.baseUrl || !hasAuthPr) {
-      printErrFn('Error: No Jira credentials found. Run \'ticketlens init\' or set JIRA_BASE_URL + JIRA_API_TOKEN.\n');
+      // A withheld secret was already explained by onWarning.
+      if (!connPr.notice) printErrFn('Error: No Jira credentials found. Run \'ticketlens init\' or set JIRA_BASE_URL + JIRA_API_TOKEN.\n');
       process.exitCode = 1;
       return;
     }
@@ -701,7 +702,8 @@ export async function run(args, envOrOpts = process.env, fetcher = globalThis.fe
 
     const hasAuthC = connC.pat || (connC.email && connC.apiToken);
     if (!connC.baseUrl || !hasAuthC) {
-      printErrFn('Error: No Jira credentials found. Run \'ticketlens init\' or set JIRA_BASE_URL + JIRA_API_TOKEN.\n');
+      // A withheld secret was already explained by onWarning.
+      if (!connC.notice) printErrFn('Error: No Jira credentials found. Run \'ticketlens init\' or set JIRA_BASE_URL + JIRA_API_TOKEN.\n');
       process.exitCode = 1;
       return;
     }
@@ -890,7 +892,9 @@ export async function run(args, envOrOpts = process.env, fetcher = globalThis.fe
         }
       } else {
         stderrNotes.push(
-          `  ${sErr.yellow('○')} Found tickets [${ticketKeys.join(', ')}] but no profile configured. Run 'ticketlens init' to set up.`
+          connR.notice
+            ? `  ${sErr.yellow('○')} ${connR.notice}`
+            : `  ${sErr.yellow('○')} Found tickets [${ticketKeys.join(', ')}] but no profile configured. Run 'ticketlens init' to set up.`
         );
       }
     } else if (profileNameR) {
@@ -1034,6 +1038,8 @@ export async function run(args, envOrOpts = process.env, fetcher = globalThis.fe
             stderrNotes.push(`  ${sErr.yellow('⚠')} ${key}: ${errorText(err)}`);
           }
         }
+      } else if (connS.notice) {
+        stderrNotes.push(`  ${sErr.yellow('○')} ${connS.notice}`);
       }
     }
 

@@ -12,11 +12,11 @@ import { createSession } from './banner.mjs';
 import { classifyError } from './error-classifier.mjs';
 import { fetchCurrentUser, fetchStatuses, fetchProjects } from './jira-client.mjs';
 import { resolveAdapter } from './resolve-adapter.mjs';
-import { loadProfiles, loadCredentials, saveProfile } from './profile-resolver.mjs';
+import { loadProfiles, credentialsFor, saveProfile } from './profile-resolver.mjs';
 import { promptSelect } from './select-prompt.mjs';
 import { parseAge } from './cache-manager.mjs';
 import { DEFAULT_BRIEF_TTL } from './brief-cache.mjs';
-import { DEFAULT_CONFIG_DIR, hostnameOf } from './config.mjs';
+import { DEFAULT_CONFIG_DIR, hostnameOf, originOf } from './config.mjs';
 import { visLen, SERVER_AUTH_TYPES, promptText, promptSecret, promptYN } from './prompt-helpers.mjs';
 import { isLicensed } from './license.mjs';
 import { siteBase } from './api-utils.mjs';
@@ -73,8 +73,7 @@ export async function run({ configDir = DEFAULT_CONFIG_DIR, profileName } = {}) 
     return;
   }
 
-  const creds = loadCredentials(configDir);
-  const profileCreds = creds[target] || {};
+  const profileCreds = credentialsFor(target, profile, configDir);
   const hostname = (() => { try { return new URL(profile.baseUrl).hostname; } catch { return profile.baseUrl; } })();
 
   const trackerType = getTrackerType(profile);
@@ -94,6 +93,8 @@ export async function run({ configDir = DEFAULT_CONFIG_DIR, profileName } = {}) 
     stream.write(bc('│') + ' ' + line + ' '.repeat(Math.max(0, pad)) + bc('│') + '\n');
   }
   stream.write(bc('╰' + '─'.repeat(innerWidth) + '╯') + '\n');
+
+  if (profileCreds.notice) stream.write(`\n  ${s.yellow('!')} ${profileCreds.notice}\n`);
 
   // ── Connection ─────────────────────────────────────────────────────────────
   stream.write(`\n  ${s.dim('──── Connection ────')}\n\n`);
@@ -456,7 +457,7 @@ export async function run({ configDir = DEFAULT_CONFIG_DIR, profileName } = {}) 
   // or pat) sitting in credentials.json indefinitely; saveProfile()'s merge
   // only clears the opposite field when the corresponding new key is
   // actually present in credData.
-  const credData = (token !== existingToken || auth !== profile.auth)
+  const credData = (token !== existingToken || auth !== profile.auth) || originOf(url) !== originOf(profile.baseUrl)
     ? (auth === 'pat' ? { pat: token } : { apiToken: token })
     : {};
 
