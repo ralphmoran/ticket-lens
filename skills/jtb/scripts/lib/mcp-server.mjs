@@ -37,6 +37,7 @@ import { run as runTriage } from '../fetch-my-tickets.mjs';
 import { runStats } from './run-stats.mjs';
 import { runIssueTypes } from './run-issue-types.mjs';
 import { runHistory } from './run-history.mjs';
+import { runWhy } from './why-command.mjs';
 import { runCollisions } from './run-collisions.mjs';
 import { TOOLS } from './mcp-tool-schemas.mjs';
 
@@ -748,6 +749,23 @@ async function callTicketCreate(args, { configDir, runTicketCreateFn }) {
   return ok ? { content } : { isError: true, content };
 }
 
+function buildWhyArgs({ file, lines, profile, budget }) {
+  const args = [];
+  if (lines) args.push(`--lines=${lines}`);
+  if (profile) args.push(`--profile=${profile}`);
+  if (budget !== undefined) args.push(`--budget=${budget}`);
+  // After `--`, so a file name can never be read as a flag.
+  args.push('--', String(file));
+  return args;
+}
+
+async function callWhy(args, { configDir, runWhyFn }) {
+  if (!args.file) {
+    return { isError: true, content: [{ type: 'text', text: 'Missing required argument: file' }] };
+  }
+  return callPrintWarnRun(buildWhyArgs, args, { configDir, runFn: runWhyFn }, 'why failed');
+}
+
 async function handleToolsCall(params, deps) {
   const { name, arguments: args = {} } = params ?? {};
   if (name === 'fetch') return callFetch(args, deps);
@@ -761,6 +779,7 @@ async function handleToolsCall(params, deps) {
   if (name === 'stats') return callStats(args, deps);
   if (name === 'issue_types') return callIssueTypes(args, deps);
   if (name === 'history') return callHistory(args, deps);
+  if (name === 'why') return callWhy(args, deps);
   if (name === 'collisions') return callCollisions(args, deps);
   if (name === 'recall_add') return callRecallAdd(args, deps);
   if (name === 'recall_update') return callRecallUpdate(args, deps);
@@ -840,6 +859,7 @@ export function runMcpServer({
   runIssueTypesFn = runIssueTypes,
   runHistoryFn = runHistory,
   runCollisionsFn = runCollisions,
+  runWhyFn = runWhy,
   runNoteAddFn = runNoteAdd,
   runNotePatchFn = runNotePatch,
   runNoteDeleteFn = runNoteDelete,
@@ -870,7 +890,7 @@ export function runMcpServer({
   // Assembled once and passed straight through handleMessage to handleToolsCall,
   // which is the only place the individual functions are read — so a new tool
   // needs its dependency named here and in the parameter list above, nowhere else.
-  const deps = { configDir, runFetchTicketFn, runTriageFn, runDoctorFn, runStatsFn, runIssueTypesFn, runHistoryFn, runCollisionsFn, runNoteAddFn, runNotePatchFn, runNoteDeleteFn, runRecallFn, runTicketCommentFn, runTicketTransitionListFn, runTicketTransitionFn, runTicketAssignFn, runTicketWorklogFn, runTicketWorklogsFn, runTicketTimesheetFn, runTicketParentFn, runTicketPlanFn, runTicketSearchFn, runTicketDuplicatesFn, runTicketLinkListFn, runTicketLinkFn, runTicketUpdateFn, runTicketCreateFn };
+  const deps = { configDir, runFetchTicketFn, runTriageFn, runDoctorFn, runStatsFn, runIssueTypesFn, runHistoryFn, runCollisionsFn, runWhyFn, runNoteAddFn, runNotePatchFn, runNoteDeleteFn, runRecallFn, runTicketCommentFn, runTicketTransitionListFn, runTicketTransitionFn, runTicketAssignFn, runTicketWorklogFn, runTicketWorklogsFn, runTicketTimesheetFn, runTicketParentFn, runTicketPlanFn, runTicketSearchFn, runTicketDuplicatesFn, runTicketLinkListFn, runTicketLinkFn, runTicketUpdateFn, runTicketCreateFn };
 
   const rl = readline.createInterface({ input: stdin, terminal: false });
   let queue = Promise.resolve();

@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  printHelp, printTriageHelp, printFetchHelp, printHistoryHelp,
+  printHelp, printTriageHelp, printFetchHelp, printHistoryHelp, printWhyHelp,
   printLoginHelp, printLogoutHelp, printSyncHelp,
   printActivateHelp, printLicenseHelp, printDeleteHelp,
   printProfilesHelp, printScheduleHelp,
@@ -951,5 +951,13 @@ describe('ticketlens search help (backlog #72)', () => {
   it('lists ticket_search in the MCP help as read-only', () => {
     const out = captureHelp(printMcpHelp);
     assert.match(out, /ticket_search.*read-only/s);
+  });
+});
+
+describe('why help', () => {
+  it('lists why in the main help, its own help and the MCP help', () => {
+    assert.match(captureHelp(printHelp), /why <file\[:lines\]>.*\[Pro\]/);
+    assert.match(captureHelp(printWhyHelp), /--budget=N/);
+    assert.match(captureHelp(printMcpHelp), /why.*requires Pro/s);
   });
 });

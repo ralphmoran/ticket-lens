@@ -74,7 +74,7 @@ describe('mcp-server', () => {
     it('returns exactly fetch, recall_add, recall_search, ticket_comment, ticket_transition with valid JSON Schema params', async () => {
       const { messages } = await drive([{ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }], { configDir });
       const names = messages[0].result.tools.map((t) => t.name).sort();
-      assert.deepEqual(names, ['collisions', 'compliance', 'doctor', 'fetch', 'history', 'issue_types', 'ledger', 'pr', 'recall_add', 'recall_delete', 'recall_search', 'recall_update', 'review', 'standup', 'stats', 'ticket_assign', 'ticket_comment', 'ticket_create', 'ticket_duplicates', 'ticket_link', 'ticket_parent', 'ticket_plan', 'ticket_search', 'ticket_timesheet', 'ticket_transition', 'ticket_update', 'ticket_worklog', 'ticket_worklogs', 'triage']);
+      assert.deepEqual(names, ['collisions', 'compliance', 'doctor', 'fetch', 'history', 'issue_types', 'ledger', 'pr', 'recall_add', 'recall_delete', 'recall_search', 'recall_update', 'review', 'standup', 'stats', 'ticket_assign', 'ticket_comment', 'ticket_create', 'ticket_duplicates', 'ticket_link', 'ticket_parent', 'ticket_plan', 'ticket_search', 'ticket_timesheet', 'ticket_transition', 'ticket_update', 'ticket_worklog', 'ticket_worklogs', 'triage', 'why']);
       for (const tool of messages[0].result.tools) {
         assert.equal(tool.inputSchema.type, 'object');
         assert.ok(tool.inputSchema.properties, `${tool.name} must declare input properties`);
@@ -2480,7 +2480,7 @@ describe('mcp-server', () => {
       assert.equal(messages.length, 2, 'both the parse-error response and the valid tools/list response must appear');
       assert.ok(messages[0].error, 'first message must be a JSON-RPC error for the malformed line');
       assert.equal(messages[1].id, 2);
-      assert.deepEqual(messages[1].result.tools.map((t) => t.name).sort(), ['collisions', 'compliance', 'doctor', 'fetch', 'history', 'issue_types', 'ledger', 'pr', 'recall_add', 'recall_delete', 'recall_search', 'recall_update', 'review', 'standup', 'stats', 'ticket_assign', 'ticket_comment', 'ticket_create', 'ticket_duplicates', 'ticket_link', 'ticket_parent', 'ticket_plan', 'ticket_search', 'ticket_timesheet', 'ticket_transition', 'ticket_update', 'ticket_worklog', 'ticket_worklogs', 'triage']);
+      assert.deepEqual(messages[1].result.tools.map((t) => t.name).sort(), ['collisions', 'compliance', 'doctor', 'fetch', 'history', 'issue_types', 'ledger', 'pr', 'recall_add', 'recall_delete', 'recall_search', 'recall_update', 'review', 'standup', 'stats', 'ticket_assign', 'ticket_comment', 'ticket_create', 'ticket_duplicates', 'ticket_link', 'ticket_parent', 'ticket_plan', 'ticket_search', 'ticket_timesheet', 'ticket_transition', 'ticket_update', 'ticket_worklog', 'ticket_worklogs', 'triage', 'why']);
     });
 
     it('a syntactically-valid-but-non-object JSON line (e.g. bare "null") does not crash the server or drop later messages', async () => {
@@ -2644,5 +2644,33 @@ describe('mcp-server', () => {
       assert.equal(messages[0].result.isError, true);
       assert.match(messages[0].result.content[0].text, /pro/i);
     });
+  });
+});
+
+describe('why tool', () => {
+  const call = (args) => [{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'why', arguments: args } }];
+
+  it('passes file, lines, profile and budget through to the command', async () => {
+    let seen;
+    const runWhyFn = async (args, { print }) => { seen = args; print('# Why: a.js\n'); return { ok: true }; };
+    const { messages } = await drive(call({ file: 'a.js', lines: '2-4', profile: 'work', budget: 900 }), { runWhyFn });
+    assert.deepEqual(seen, ['--lines=2-4', '--profile=work', '--budget=900', '--', 'a.js']);
+    assert.equal(messages[0].result.content[0].text, '# Why: a.js\n');
+    assert.notEqual(messages[0].result.isError, true);
+  });
+
+  it('returns isError with the reason when no brief was produced', async () => {
+    const runWhyFn = async (args, { warn }) => { warn('Error: File not found: x\n'); return { ok: false }; };
+    const { messages } = await drive(call({ file: 'x' }), { runWhyFn });
+    assert.equal(messages[0].result.isError, true);
+    assert.match(messages[0].result.content[0].text, /File not found/);
+  });
+
+  it('requires file and treats a flag-shaped file as a path', async () => {
+    const { messages } = await drive(call({}));
+    assert.equal(messages[0].result.isError, true);
+    let seen;
+    await drive(call({ file: '--help' }), { runWhyFn: async (args) => { seen = args; return { ok: true }; } });
+    assert.deepEqual(seen, ['--', '--help']);
   });
 });

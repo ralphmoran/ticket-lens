@@ -403,3 +403,9 @@ describe('parseCommand', () => {
     assert.equal(stillFetch.command, 'fetch');
   });
 });
+
+describe('parseCommand why', () => {
+  it('routes why with its arguments', () => {
+    assert.deepEqual(parseCommand(['why', 'a.js:2-4', '--budget=900']), { command: 'why', args: ['a.js:2-4', '--budget=900'] });
+  });
+});
