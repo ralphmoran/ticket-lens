@@ -293,6 +293,7 @@ export function resolveTicketAdapter(ticketKey, cmdArgs, { configDir, resolveCon
     cwd: process.cwd(),
     onWarning: (msg) => stream.write(`  ⚠ ${msg}\n`),
   });
+  if (conn.notice) return null; // credentials withheld, already explained by onWarning
   if (!conn.baseUrl) {
     stream.write(ticketKey
       ? `  No connection configured for ${ticketKey}. Run \`ticketlens init\`.\n`

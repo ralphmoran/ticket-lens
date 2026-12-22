@@ -88,6 +88,15 @@ export function hostnameOf(url) {
   try { return new URL(url).hostname; } catch { return null; }
 }
 
+/** Scheme, host and port of a URL; the raw value when it has no origin of its own. */
+export function originOf(url) {
+  try {
+    const { origin } = new URL(url);
+    if (origin !== 'null') return origin;
+  } catch { /* not a URL: compare the text itself */ }
+  return String(url ?? '');
+}
+
 /**
  * Build the env-like object expected by jira-client functions.
  * @param {{ baseUrl: string, pat?: string, email?: string, apiToken?: string }} conn

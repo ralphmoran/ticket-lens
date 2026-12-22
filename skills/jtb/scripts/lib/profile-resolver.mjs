@@ -6,7 +6,7 @@
 import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { DEFAULT_CONFIG_DIR } from './config.mjs';
+import { DEFAULT_CONFIG_DIR, originOf } from './config.mjs';
 import { sanitizeUntrustedText } from './ansi.mjs';
 import { readEffectiveRecallSettings } from './recall-settings-sync.mjs';
 import { RECALL_STRICTNESS_LEVELS, DEFAULT_RECALL_STRICTNESS } from './recall-strictness.mjs';
@@ -103,27 +103,99 @@ export function loadErrorReportingConsent(configDir = DEFAULT_CONFIG_DIR) {
   return loadProfiles(configDir)?.errorReporting;
 }
 
+const hasSecret = (entry) => Boolean(entry?.apiToken || entry?.pat);
+
+// `origin` records the address a secret was entered for. An empty one matches
+// nothing. Entries without it predate the field and are trusted as before.
+const isHeld = (entry, url) =>
+  hasSecret(entry) && entry.origin !== undefined && (entry.origin === '' || entry.origin !== originOf(url));
+
+// The name comes from a server. Only names every shell reads literally go into a command.
+const configCommand = (name) => {
+  if (/^[\w.-]+$/.test(name)) return `ticketlens config --profile=${name}`;
+  if (/^[\w .()-]+$/.test(name)) return `ticketlens config --profile="${name}"`;
+  return "ticketlens config --profile=NAME, using that profile's name.";
+};
+
+// Server text that is not an address is never repeated back.
+const shownAddress = (value) => {
+  try {
+    const { origin } = new URL(value);
+    if (origin !== 'null') return origin;
+  } catch { /* not a URL */ }
+  return 'an invalid address';
+};
+
+/**
+ * The secrets a profile may use. They are withheld, with a `notice` saying why,
+ * when the profile's address is not the one they were entered for.
+ */
+export function credentialsFor(name, profile, configDir = DEFAULT_CONFIG_DIR) {
+  const entry = loadCredentials(configDir)[name];
+  if (!isHeld(entry, profile?.baseUrl)) return { apiToken: entry?.apiToken, pat: entry?.pat, notice: null };
+  const from = entry.origin ? shownAddress(entry.origin) : 'an unknown address';
+  return {
+    apiToken: undefined,
+    pat: undefined,
+    notice: `Saved credentials for "${sanitizeUntrustedText(name)}" were entered for ${from}, not ${shownAddress(profile?.baseUrl)}. Run: ${configCommand(name)}`,
+  };
+}
+
+/** The credentials entry to write for a profile save, or null to leave the file alone. */
+function nextCredentials(entry, credData, { moving, origin, previousOrigin }) {
+  const given = credData ?? {};
+  const newSecret = 'apiToken' in given || 'pat' in given;
+  // A secret already stored, and no new one: pin it to where it was before the address moves.
+  const pin = moving && !newSecret && hasSecret(entry) && entry.origin === undefined;
+  if (!pin && Object.keys(given).length === 0) return null;
+  // Merge, not replace — a caller re-saving apiToken/pat must never silently
+  // drop an unrelated field already stored on this profile (e.g. recallTeamId).
+  // But apiToken and pat are mutually exclusive auth methods, never both
+  // active at once — setting one must clear a stale copy of the other, or
+  // switching auth type would leave a rotated/revoked credential sitting
+  // in the sensitive-tier file indefinitely.
+  const merged = { ...(entry || {}), ...given };
+  if ('apiToken' in given) delete merged.pat;
+  if ('pat' in given) delete merged.apiToken;
+  if (newSecret) merged.origin = origin;
+  if (pin) merged.origin = previousOrigin;
+  return merged;
+}
+
+function credentialsUnreadable(configDir) {
+  const credPath = join(configDir, 'credentials.json');
+  if (!existsSync(credPath)) return false;
+  try {
+    JSON.parse(readFileSync(credPath, 'utf8'));
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 export function saveProfile(name, profileData, credData, configDir = DEFAULT_CONFIG_DIR) {
   mkdirSync(configDir, { recursive: true });
   const profilesPath = join(configDir, 'profiles.json');
+  invalidateProfilesCache(configDir); // another process may have written since we read
   const config = loadProfiles(configDir) || { profiles: {} };
+  const previous = config.profiles[name];
+  const origin = originOf(profileData.baseUrl);
+  const previousOrigin = previous ? originOf(previous.baseUrl) : '';
+  const moving = !previous || previousOrigin !== origin;
+  // An unreadable file reads as empty, so a secret in it could not be pinned.
+  if (moving && !credData?.apiToken && !credData?.pat && credentialsUnreadable(configDir)) {
+    throw new Error('credentials.json cannot be read. Fix that file, then try again.');
+  }
+  const creds = loadCredentials(configDir);
+  const next = nextCredentials(creds[name], credData, { moving, origin, previousOrigin });
+  // Credentials go first: a failed write must never leave a moved, unpinned secret.
+  if (next) {
+    const credPath = join(configDir, 'credentials.json');
+    writeFileSync(credPath, JSON.stringify({ ...creds, [name]: next }, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
+    invalidateProfilesCache(configDir);
+  }
   config.profiles[name] = profileData;
   writeFileSync(profilesPath, JSON.stringify(config, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
-  if (credData && Object.keys(credData).length > 0) {
-    const credPath = join(configDir, 'credentials.json');
-    const creds = loadCredentials(configDir);
-    // Merge, not replace — a caller re-saving apiToken/pat must never silently
-    // drop an unrelated field already stored on this profile (e.g. recallTeamId).
-    // But apiToken and pat are mutually exclusive auth methods, never both
-    // active at once — setting one must clear a stale copy of the other, or
-    // switching auth type would leave a rotated/revoked credential sitting
-    // in the sensitive-tier file indefinitely.
-    const merged = { ...(creds[name] || {}), ...credData };
-    if ('apiToken' in credData) delete merged.pat;
-    if ('pat' in credData) delete merged.apiToken;
-    creds[name] = merged;
-    writeFileSync(credPath, JSON.stringify(creds, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
-  }
   invalidateProfilesCache(configDir);
 }
 
@@ -180,6 +252,7 @@ export function resolveRecallStrictnessTarget({ value, explicitProfileName, conf
 export function saveProfileRecallTeamId(name, teamId, configDir = DEFAULT_CONFIG_DIR) {
   mkdirSync(configDir, { recursive: true });
   const credPath = join(configDir, 'credentials.json');
+  invalidateProfilesCache(configDir);
   const creds = loadCredentials(configDir);
   creds[name] = { ...(creds[name] || {}), recallTeamId: teamId };
   writeFileSync(credPath, JSON.stringify(creds, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
@@ -192,6 +265,7 @@ export function loadProfileRecallTeamId(name, configDir = DEFAULT_CONFIG_DIR) {
 
 export function deleteProfile(name, configDir = DEFAULT_CONFIG_DIR) {
   const profilesPath = join(configDir, 'profiles.json');
+  invalidateProfilesCache(configDir);
   const config = loadProfiles(configDir);
   if (!config?.profiles[name]) return { deleted: false, reason: 'not-found' };
 
@@ -247,6 +321,7 @@ export function loadCredentials(configDir = DEFAULT_CONFIG_DIR) {
 export function saveCredentialKey(key, value, configDir = DEFAULT_CONFIG_DIR) {
   mkdirSync(configDir, { recursive: true });
   const credPath = join(configDir, 'credentials.json');
+  invalidateProfilesCache(configDir);
   const creds = loadCredentials(configDir);
   if (value === null || value === undefined) {
     delete creds[key];
@@ -357,14 +432,14 @@ export function resolveConnection(ticketKey, opts = {}) {
   const profile = resolveProfile(ticketKey, { profileName, configDir, onWarning, onProfileNotFound, cwd });
 
   if (profile) {
-    const creds = loadCredentials(configDir);
-    const profileCreds = creds[profile.name] || {};
+    const { apiToken, pat, notice } = credentialsFor(profile.name, profile, configDir);
+    if (notice) (onWarning ?? ((w) => process.stderr.write(`${w}\n`)))(notice);
     return {
       baseUrl: profile.baseUrl,
       auth: profile.auth || null,
-      email: profile.email || null,
-      apiToken: profileCreds.apiToken || null,
-      pat: profileCreds.pat || null,
+      email: notice ? null : profile.email || null,
+      apiToken: apiToken || null,
+      pat: pat || null,
       triageStatuses: profile.triageStatuses || null,
       ticketPrefixes: profile.ticketPrefixes || null,
       attentionRules: profile.attentionRules ?? null,
@@ -374,6 +449,7 @@ export function resolveConnection(ticketKey, opts = {}) {
       recallStrictness: normalizeRecallStrictness(profile.recallStrictness),
       source: 'profile',
       profileName: profile.name,
+      ...(notice && { notice }),
     };
   }
 

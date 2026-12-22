@@ -10,7 +10,7 @@ import { sanitizeUntrustedText } from './ansi.mjs';
 import { readCliToken } from './cli-auth.mjs';
 import { saveProfile, loadProfiles } from './profile-resolver.mjs';
 import { apiBase } from './api-utils.mjs';
-import { DEFAULT_CONFIG_DIR, hostnameOf } from './config.mjs';
+import { DEFAULT_CONFIG_DIR, hostnameOf, originOf } from './config.mjs';
 
 const META_FILE = 'team-jira-meta.json';
 
@@ -82,19 +82,25 @@ const serverProfileName = (value) => String(value ?? '').trim().slice(0, 100);
 const teamProfileName = (value) => sanitizeUntrustedText(String(value ?? '')).trim().slice(0, 100).trim();
 const isSuffixed = (key, name) => key.startsWith(name) && /^ \(team( \d+)?\)$/.test(key.slice(name.length));
 
-// Order: recorded at the last sync, exact server name, then clean name.
-// A clean name already used by another profile gets the first free suffix.
-function teamProfileKey(profiles, recorded, serverName, name) {
+// The profile fields the team config owns; everything else stays local.
+const TEAM_FIELDS = ['baseUrl', 'auth', 'ticketPrefixes', 'projectPaths', 'triageStatuses', 'allowPrivateIp'];
+const localFields = (profile) =>
+  Object.fromEntries(Object.entries(profile ?? {}).filter(([field]) => !TEAM_FIELDS.includes(field)));
+
+// Order: recorded at the last sync, exact server name on the same address,
+// then clean name. A name already used by another profile gets a free suffix.
+function teamProfileKey(profiles, recorded, serverName, name, baseUrl) {
   const has = (key) => Object.hasOwn(profiles, key);
   if (recorded && has(recorded) && (teamProfileName(recorded) === name || isSuffixed(recorded, name))) return recorded;
-  if (has(serverName)) return serverName;
+  if (has(serverName) && originOf(profiles[serverName].baseUrl) === originOf(baseUrl)) return serverName;
   let key = has(name) ? `${name} (team)` : name;
   for (let n = 2; has(key); n += 1) key = `${name} (team ${n})`;
   return key;
 }
 
 /**
- * Writes team config to the named profile without touching credentials.
+ * Writes team config to the named profile; `saveProfile` keeps credentials
+ * bound to the address they were entered for. Local-only fields survive.
  * Carries forward `allowPrivateIp` from the existing LOCAL profile only —
  * never from server data (see teamConfigToCliProfile) — and only when the
  * synced baseUrl resolves to the SAME hostname the trust was granted for.
@@ -106,13 +112,15 @@ function teamProfileKey(profiles, recorded, serverName, name) {
 async function applyTeamJiraConfig(rawName, groupName, profileData, configDir) {
   try {
     const profiles = loadProfiles(configDir)?.profiles ?? {};
-    const key = teamProfileKey(profiles, readMeta(configDir)?.group_name, serverProfileName(rawName), groupName);
+    const key = teamProfileKey(profiles, readMeta(configDir)?.group_name, serverProfileName(rawName), groupName, profileData.baseUrl);
     const existing = profiles[key];
     const sameHost = existing?.baseUrl && profileData.baseUrl &&
       hostnameOf(existing.baseUrl) === hostnameOf(profileData.baseUrl);
-    const merged = (existing?.allowPrivateIp && sameHost)
-      ? { ...profileData, allowPrivateIp: true }
-      : profileData;
+    const merged = {
+      ...localFields(existing),
+      ...profileData,
+      ...(existing?.allowPrivateIp && sameHost && { allowPrivateIp: true }),
+    };
     await saveProfile(key, merged, null, configDir);
     return { ok: true, key };
   } catch (e) {
