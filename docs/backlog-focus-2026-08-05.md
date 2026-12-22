@@ -439,7 +439,8 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
     - Revised 2026-11-04 after Console sweep: confirmed high value, small effort.
     - Proposed tier: Team.
 
-57. **Console: webhook failure reason and test event.** Filed 2026-11-02, ROADMAP 78. Shrunk 2026-11-04.
+57. ~~**Console: webhook failure reason and test event.**~~ DONE 2026-12-22, `ticketlens-api@44fd724`, merged in PR 2. Filed 2026-11-02, ROADMAP 78.
+    - Card shows last failure code; Send test event button.
     - Gap: `webhook_endpoints` keeps only `failure_count` and `last_delivered_at`.
     - Endpoints auto-disable after 10 failures with no visible reason.
     - Already shipped: card shows last delivered, failed count, Active/Disabled, Re-enable (`ApiWebhooksCard.vue`).
