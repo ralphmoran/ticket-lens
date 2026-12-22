@@ -84,6 +84,10 @@ export function parseCommand(args) {
     return { command: 'ledger', args: args.slice(1) };
   }
 
+  if (first === 'why') {
+    return { command: 'why', args: args.slice(1) };
+  }
+
   if (first === 'install-hooks') {
     return { command: 'install-hooks', args: args.slice(1) };
   }

@@ -57,7 +57,7 @@ function reportError(err, command) {
 const TRACKED_COMMANDS = new Set([
   'triage', 'fetch', 'get', 'compliance', 'review', 'standup',
   'pr', 'ledger', 'stats', 'collisions', 'history', 'schedule',
-  'brief', 'sync', 'note', 'recall',
+  'brief', 'sync', 'note', 'recall', 'why',
 ]);
 
 const args = process.argv.slice(2);
@@ -161,6 +161,18 @@ switch (command) {
       process.stderr.write(`Error: ${err.message}\n`);
       process.exitCode = 1;
       reportError(err, 'history');
+    });
+    break;
+  }
+
+  case 'why': {
+    const { runWhy } = await import('../skills/jtb/scripts/lib/why-command.mjs');
+    runWhy(cmdArgs).then(({ ok }) => {
+      if (!ok) process.exitCode = 1;
+    }).catch(err => {
+      process.stderr.write(`Error: ${err.message}\n`);
+      process.exitCode = 1;
+      reportError(err, 'why');
     });
     break;
   }
