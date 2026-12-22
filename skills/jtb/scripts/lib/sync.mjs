@@ -8,7 +8,7 @@
 import { readCliToken, saveCliTokenTier } from './cli-auth.mjs';
 import {
   loadProfiles,
-  loadCredentials,
+  credentialsFor,
   saveProfile,
   saveTeams,
   loadTeams,
@@ -106,7 +106,6 @@ export async function syncProfiles({
 
   const remoteProfiles = Array.isArray(json?.profiles) ? json.profiles : [];
   const localConfig  = loadProfiles(configDir) || { profiles: {} };
-  const localCreds   = loadCredentials(configDir);
 
   const added            = [];
   const updated          = [];
@@ -127,7 +126,7 @@ export async function syncProfiles({
       unchanged.push(name);
     }
 
-    if (profileNeedsCredentials(profileData, localCreds[name])) {
+    if (profileNeedsCredentials(profileData, credentialsFor(name, profileData, configDir))) {
       needsCredentials.push(name);
     }
   }

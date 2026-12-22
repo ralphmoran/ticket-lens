@@ -216,12 +216,22 @@ describe('syncProfiles', () => {
   });
 
   it('marks profile as NOT needing credentials when creds exist', async () => {
+    writeFileSync(join(dir, 'profiles.json'), JSON.stringify({ profiles: { work: { baseUrl: JIRA_PROFILE.base_url } } }));
     writeCredentials(dir, { work: { apiToken: 'sk-xxx' } });
     const result = await syncProfiles({
       configDir: dir,
       fetcher: async () => fakeRes(200, { profiles: [JIRA_PROFILE] }),
     });
     assert.deepEqual(result.needsCredentials, []);
+  });
+
+  it('asks again for credentials that had no profile', async () => {
+    writeCredentials(dir, { work: { apiToken: 'sk-xxx' } });
+    const result = await syncProfiles({
+      configDir: dir,
+      fetcher: async () => fakeRes(200, { profiles: [JIRA_PROFILE] }),
+    });
+    assert.deepEqual(result.needsCredentials, ['work']);
   });
 
   it('writes profile shape to profiles.json', async () => {

@@ -6,7 +6,7 @@
 import { createStyler } from './ansi.mjs';
 import { fetchCurrentUser } from './jira-client.mjs';
 import { classifyError } from './error-classifier.mjs';
-import { loadProfiles, loadCredentials, saveDefault } from './profile-resolver.mjs';
+import { loadProfiles, credentialsFor, saveDefault } from './profile-resolver.mjs';
 import { runRawSelect } from './select-prompt.mjs';
 import { DEFAULT_CONFIG_DIR } from './config.mjs';
 const ANSI_RE = /\x1b\[[0-9;]*m/g;
@@ -32,7 +32,6 @@ export async function runSwitch({ configDir = DEFAULT_CONFIG_DIR, stream = proce
   }
 
   const names = Object.keys(config.profiles);
-  const creds = loadCredentials(configDir);
   const currentDefault = config.default || names[0];
   const initialIndex = Math.max(0, names.indexOf(currentDefault));
 
@@ -110,7 +109,11 @@ export async function runSwitch({ configDir = DEFAULT_CONFIG_DIR, stream = proce
 
   // Test connection with inline spinner
   const profile = config.profiles[chosen.name];
-  const profileCreds = creds[chosen.name] || {};
+  const profileCreds = credentialsFor(chosen.name, profile, configDir);
+  if (profileCreds.notice) {
+    stream.write(`  ${s.red('●')} ${profileCreds.notice}\n`);
+    return null;
+  }
   const env = {
     JIRA_BASE_URL: profile.baseUrl,
     JIRA_EMAIL: profile.email || '',

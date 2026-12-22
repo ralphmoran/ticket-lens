@@ -167,6 +167,7 @@ export async function runIssueTypes(args = [], opts = {}) {
     cwd,
     onWarning: (msg) => warn(`  ⚠ ${msg}\n`),
   });
+  if (conn.notice) { process.exitCode = 1; return { ok: false }; }
   if (!conn.baseUrl) {
     warn('  No connection configured. Run `ticketlens init` or pass --profile=NAME.\n');
     process.exitCode = 1;

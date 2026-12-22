@@ -15,7 +15,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_CONFIG_DIR } from './config.mjs';
-import { resolveProfile, loadCredentials, loadProfiles } from './profile-resolver.mjs';
+import { resolveProfile, credentialsFor, loadProfiles } from './profile-resolver.mjs';
 import { checkLicense, GRACE_DAYS } from './license.mjs';
 import { resolveAdapter } from './resolve-adapter.mjs';
 import { classifyError } from './error-classifier.mjs';
@@ -33,7 +33,7 @@ export function checkProfileConfig({
   profileName = null,
   cwd = process.cwd(),
   resolveProfileFn = resolveProfile,
-  loadCredentialsFn = loadCredentials,
+  credentialsForFn = credentialsFor,
 } = {}) {
   const profile = resolveProfileFn(null, { profileName, configDir, cwd });
 
@@ -55,12 +55,12 @@ export function checkProfileConfig({
     };
   }
 
-  const creds = loadCredentialsFn(configDir)[profile.name] || {};
+  const creds = credentialsForFn(profile.name, profile, configDir);
   if (!creds.apiToken && !creds.pat) {
     return {
       id: 'profile-config', label: 'Profile configuration', ok: false,
       message: `Profile "${profile.name}" has no credentials stored.`,
-      hint: `Run \`ticketlens config --profile=${profile.name}\` to add an API token or PAT.`,
+      hint: creds.notice ?? `Run \`ticketlens config --profile=${profile.name}\` to add an API token or PAT.`,
       fixable: false,
     };
   }
@@ -117,7 +117,7 @@ export async function checkConnectivity({
   profileName = null,
   cwd = process.cwd(),
   resolveProfileFn = resolveProfile,
-  loadCredentialsFn = loadCredentials,
+  credentialsForFn = credentialsFor,
   resolveAdapterFn = resolveAdapter,
   classifyErrorFn = classifyError,
   testConnectionsFn = testConnections,
@@ -130,12 +130,12 @@ export async function checkConnectivity({
         message: `Profile "${profileName}" not found.`, hint: null, fixable: false,
       };
     }
-    const creds = loadCredentialsFn(configDir)[profile.name] || {};
+    const creds = credentialsForFn(profile.name, profile, configDir);
     if (!creds.apiToken && !creds.pat) {
       return {
         id: 'connectivity', label: 'Tracker connectivity', ok: false,
         message: `Profile "${profile.name}" has no credentials stored.`,
-        hint: `Run \`ticketlens config --profile=${profile.name}\` to add an API token or PAT.`,
+        hint: creds.notice ?? `Run \`ticketlens config --profile=${profile.name}\` to add an API token or PAT.`,
         fixable: false,
       };
     }
