@@ -330,6 +330,9 @@ Build only what paying customers or market demand requires.
 | 105 | Chore | **Build frontend assets inside the production image (backlog #84)** | **Filed 2026-12-22, not started.** Assets are built by hand on the host, and old files accumulate. | Medium |
 | 106 | Chore | **Set the nginx server name without editing a tracked file (backlog #85)** | **Filed 2026-12-22, not started.** `nginx/nginx.conf` ships `YOUR_DOMAIN_HERE`. | Small |
 | 107 | Hardening | **Make health checks prove the stack works (backlog #86)** | **Filed 2026-12-22, not started.** `/v1/health` ignores database and Redis; `app`, `reverb`, `queue` have no healthcheck. | Small |
+| 108 | ~~Bug~~ | ~~**Pass license signing settings to production containers (backlog #87)**~~ | **DONE 2026-12-22, `ticketlens-api@2f816c0`, merged in PR 5.** | ~~Small~~ |
+| 109 | ~~Bug~~ | ~~**Fresh database lacks features and brief templates (backlog #88)**~~ | **DONE 2026-12-22, `ticketlens-api@d76fad9`, merged in PR 6.** | ~~Small~~ |
+| 110 | Hardening | **Team membership and plan sync follow-ups (backlog #89)** | **Filed 2026-12-22, not started.** | Medium |
 
 ---
 
@@ -438,8 +441,8 @@ Phase D:   Multi-tracker + Enterprise
 | **GATE** | | | | **50+ Pro, 10+ Teams?** |
 | C.0 | — | 13 | — | Console foundation ✅ complete (built in parallel with B.7) |
 | C | 7-9 | 28 | Months 6-10 | SaaS revenue, hosting costs begin — Iter. 8-9 largely built; Iter. 7 cloud sync pending validation gate |
-| D | 10-12 | 79 | Month 12+ | Enterprise + multi-tracker |
+| D | 10-12 | 82 | Month 12+ | Enterprise + multi-tracker |
 | Parked | — | 3 | — | — |
-| **Total** | | **172** | | |
+| **Total** | | **175** | | |
 
-Items count every table row, sub-items included. Recounted 2026-11-09; row 92 added 2026-11-11; row 94 added 2026-11-12. Rows 103-107 added and Phase D recounted 2026-12-22.
+Items count every table row, sub-items included. Recounted 2026-11-09; row 92 added 2026-11-11; row 94 added 2026-11-12. Rows 103-110 added and Phase D recounted 2026-12-22.

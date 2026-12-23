@@ -675,3 +675,12 @@ On ship, sync `help.mjs` (3 places), SKILL.md, README, MCP help, `jtb-skill-vers
 
 86. **Make health checks prove the stack works.** Filed 2026-12-22, ROADMAP 107.
     - `/v1/health` ignores database and Redis; `app`, `reverb`, `queue` have no healthcheck.
+
+87. ~~**Pass license signing settings to production containers.**~~ DONE 2026-12-22, ROADMAP 108.
+    - `ticketlens-api@2f816c0`, PR 5.
+
+88. ~~**Fresh database lacks features and brief templates.**~~ DONE 2026-12-22, ROADMAP 109.
+    - `ticketlens-api@d76fad9`, PR 6.
+
+89. **Team membership and plan sync follow-ups.** Filed 2026-12-22, ROADMAP 110.
+    - Not started.
