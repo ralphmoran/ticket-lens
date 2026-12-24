@@ -114,6 +114,21 @@ describe('SKILL.md — write-back section documents link/update/create (H-6)', (
     assert.match(section, /ticketlens create /, 'expected a `ticketlens create` example');
   });
 
+  it('documents unlink in both forms and names the ticket_unlink tool', () => {
+    const section = writeBackSection();
+    assert.match(section, /ticketlens unlink /);
+    assert.match(section, /ticketlens unlink .*--confirm/);
+    assert.match(section, /ticket_unlink/);
+  });
+
+  it('names every write command in the section heading and counts ten', () => {
+    const heading = SKILL_MD.match(/^## .*write back to the tracker.*$/m)[0];
+    for (const name of ['Comment', 'Transition', 'Assign', 'Link', 'Unlink', 'Update', 'Create', 'Worklog', 'Parent', 'Plan']) {
+      assert.match(heading, new RegExp(`\\b${name}\\b`), `heading lacks ${name}`);
+    }
+    assert.match(writeBackSection(), /these ten commands write/);
+  });
+
   it('does not undercount the write-command family as "all four"', () => {
     const section = writeBackSection();
     assert.doesNotMatch(section, /all four/i, 'the family has seven commands now, not four');
@@ -189,10 +204,11 @@ describe('SKILL.md — write-back section documents parent', () => {
     assert.match(writeBackSection(), /`ticket_parent`/);
   });
 
-  it('counts the write family as ten, never a stale "nine"', () => {
+  it('counts the write family as eleven, never a stale "ten"', () => {
     assert.doesNotMatch(writeBackSection(), /all eight/i);
     assert.doesNotMatch(writeBackSection(), /all nine/i);
-    assert.match(writeBackSection(), /all ten/i);
+    assert.doesNotMatch(writeBackSection(), /all ten/i);
+    assert.match(writeBackSection(), /all eleven/i);
   });
 
   it('is bumped past 0.49.3 so update-skill propagates the parent docs', () => {

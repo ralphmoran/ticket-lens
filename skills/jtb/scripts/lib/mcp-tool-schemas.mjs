@@ -346,6 +346,20 @@ export const TOOLS = [
     },
   },
   {
+    name: 'ticket_unlink',
+    description: 'List or remove a link between two tickets in their tracker (Jira/GitHub/Linear). Called with only `ticket`/`target`, lists the links between them without changing anything. Destructive when `type` and `confirm: true` are both given — deletes one link from the live tracker. Show the user the list and get approval before confirming. Direction matters as in `ticket_link`: it removes "`ticket` types `target`"; for the reverse link swap them. On GitHub the only link is a duplicate mark, and removing it REOPENS `ticket` if it was closed as a duplicate of `target`. Linear and Jira Server/DC are not live-verified. Requires a TicketLens Pro license.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ticket: { type: 'string', description: 'Source ticket key, e.g. PROJ-123 — the one that "types" target.' },
+        target: { type: 'string', description: 'Target ticket key, e.g. PROJ-456.' },
+        type: { type: 'string', description: 'Type of the link to remove, from the list. Omit to just list the links between the two.' },
+        confirm: { type: 'boolean', description: 'Must be true, alongside `type`, to actually remove the link.' },
+      },
+      required: ['ticket', 'target'],
+    },
+  },
+  {
     name: 'ticket_parent',
     description: 'Set one epic (parent) on many tickets at once in their tracker. Jira and Linear — GitHub has no parent and is refused. Destructive — writes directly to the live tracker. At most 50 children per call. Every ticket is read first: a sub-task, a missing ticket, or a bad key blocks the whole call before anything is written. A child already under that epic is skipped, not rewritten. Called without `confirm: true` it writes nothing and returns a preview of every child with its current parent; call again with `confirm: true` to write. Writes go one ticket at a time; a failure is reported per ticket and the rest continue, a rate limit or 401 stops the batch, and each write is read back from the tracker. Uses the epic\'s own connection for every child. Requires a TicketLens Pro license.',
     inputSchema: {

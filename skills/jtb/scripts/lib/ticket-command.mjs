@@ -146,7 +146,7 @@ export function formatWriteFailure(ticketKey, err) {
  * parameterized by what's being checked (e.g. "for duplicates", "for link
  * options") since neither duplicates nor link-list ever writes anything.
  */
-function formatReadFailure(ticketKey, err, actionPhrase) {
+export function formatReadFailure(ticketKey, err, actionPhrase) {
   const classification = classifyWriteFailure(err);
   switch (classification.kind) {
     case 'rate-limited': {
@@ -256,7 +256,7 @@ export function requireLicense(isLicensedFn, configDir, commandName, stream) {
   return false;
 }
 
-function requireTicketKey(cmdArgs, usage, stream) {
+export function requireTicketKey(cmdArgs, usage, stream) {
   const ticketKey = cmdArgs[0];
   if (!ticketKey || ticketKey.startsWith('--')) {
     stream.write(usage);

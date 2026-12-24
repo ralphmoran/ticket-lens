@@ -87,6 +87,15 @@ async function throwGitHubWriteError(response, action, key) {
   throw err;
 }
 
+const issueNumber = (key) => parseInt(key.split('-').pop(), 10);
+
+const DUPLICATE_STATE_QUERY = `query($owner: String!, $repo: String!, $source: Int!, $target: Int!) {
+  repository(owner: $owner, name: $repo) {
+    source: issue(number: $source) { id state stateReason duplicateOf { id number repository { nameWithOwner } } }
+    target: issue(number: $target) { id state stateReason duplicateOf { id number repository { nameWithOwner } } }
+  }
+}`;
+
 /**
  * Returns a tracker adapter backed by the GitHub Issues REST API.
  * Profile baseUrl must be https://github.com/OWNER/REPO.
@@ -101,6 +110,26 @@ export function createGitHubAdapter(conn, { fetcher = globalThis.fetch } = {}) {
     Accept: 'application/vnd.github+json',
     'X-GitHub-Api-Version': '2022-11-28',
   };
+
+  // REST has no way to read or clear a duplicate mark, so those two calls use GraphQL.
+  async function graphql(query, variables, opts) {
+    const res = await fetcher(`${GITHUB_API}/graphql`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
+    });
+    if (!res.ok) await throwGitHubWriteError(res, 'reading or writing', `${owner}/${repo}`);
+    const { data, errors } = await res.json();
+    // A GraphQL error inside a 200 is a rejected request, never a network failure.
+    if (errors?.length) {
+      throw Object.assign(new Error(`GitHub GraphQL error: ${errors[0].message}`), {
+        status: 400,
+        ...(errors[0].type === 'RATE_LIMITED' && { rateLimit: {} }),
+      });
+    }
+    return data;
+  }
 
   return {
     type: 'github',
@@ -273,6 +302,59 @@ export function createGitHubAdapter(conn, { fetcher = globalThis.fetch } = {}) {
       });
       if (!res.ok) await throwGitHubWriteError(res, 'linking', sourceKey);
       return { executed: true, closedAsDuplicateOf: targetKey };
+    },
+
+    /**
+     * GitHub's only link is a duplicate mark, held by the duplicate. Both
+     * tickets are read so a mark stored the other way round can be reported.
+     */
+    async listLinks(sourceKey, targetKey, opts = {}) {
+      // Only the number reaches GitHub, so a different prefix would hit an issue the caller did not name.
+      const prefix = (key) => key.slice(0, key.lastIndexOf('-'));
+      if (prefix(sourceKey) !== prefix(targetKey)) {
+        throw Object.assign(new Error(`GitHub keys must share a prefix: ${sourceKey} and ${targetKey}.`), { status: 400 });
+      }
+      const data = await graphql(DUPLICATE_STATE_QUERY, { owner, repo, source: issueNumber(sourceKey), target: issueNumber(targetKey) }, opts);
+      const { source, target } = data.repository;
+      const repoFullName = `${owner}/${repo}`.toLowerCase();
+      const markOn = (issue, key, otherKey, forward) => {
+        const of = issue?.duplicateOf;
+        if (of?.number !== issueNumber(otherKey) || of.repository.nameWithOwner.toLowerCase() !== repoFullName) return [];
+        // Only an issue closed as a duplicate was closed by the mark, so only that one is reopened.
+        const reopen = issue.state === 'CLOSED' && issue.stateReason === 'DUPLICATE';
+        return [{
+          id: of.id,
+          type: 'duplicate',
+          forward,
+          symmetric: false,
+          sentence: `${key} is marked as a duplicate of ${otherKey}`,
+          note: reopen ? `Removing it also reopens ${key}.` : `${key} stays ${issue.state.toLowerCase()}.`,
+          duplicateId: issue.id,
+          reopen,
+        }];
+      };
+      return { links: [...markOn(source, sourceKey, targetKey, true), ...markOn(target, targetKey, sourceKey, false)] };
+    },
+
+    async removeLink(sourceKey, _targetKey, link, opts = {}) {
+      await graphql(
+        `mutation($duplicateId: ID!, $canonicalId: ID!) { unmarkIssueAsDuplicate(input: { duplicateId: $duplicateId, canonicalId: $canonicalId }) { clientMutationId } }`,
+        { duplicateId: link.duplicateId, canonicalId: link.id },
+        opts,
+      );
+      if (!link.reopen) return {};
+      const notReopened = (why) => ({ partial: `GitHub accepted the unmark, but ${sourceKey} was not confirmed reopened (${why}).` });
+      try {
+        const res = await fetcher(`${GITHUB_API}/repos/${owner}/${repo}/issues/${issueNumber(sourceKey)}`, {
+          method: 'PATCH',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ state: 'open', state_reason: 'reopened' }),
+          signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
+        });
+        return res.ok ? { reopened: true } : notReopened(`GitHub API error ${res.status}`);
+      } catch {
+        return notReopened('network error or timeout');
+      }
     },
 
     /**
