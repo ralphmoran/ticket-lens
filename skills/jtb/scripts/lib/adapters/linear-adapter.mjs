@@ -12,6 +12,13 @@ const PRIORITY_LABELS = { 1: 'Urgent', 2: 'High', 3: 'Medium', 4: 'Low' };
 /** Linear's IssueRelationType enum — fixed schema-level values, confirmed via GraphQL introspection. */
 const LINK_TYPES = ['blocks', 'duplicate', 'related'];
 
+// How each relation reads, performer first. Symmetric types have no meaningful direction.
+const RELATION_PHRASES = { blocks: 'blocks', duplicate: 'is a duplicate of', related: 'is related to', similar: 'is similar to' };
+const SYMMETRIC_RELATIONS = new Set(['related', 'similar']);
+const RELATION_PAGE = 100;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const UNMERGE_NOTE = 'Linear also runs its unmerge for a duplicate: the ticket may change state.';
+
 const ISSUE_FIELDS = `
   identifier
   title
@@ -394,6 +401,60 @@ export function createLinearAdapter(conn, { fetcher = globalThis.fetch } = {}) {
         throw new Error(`Linear issueRelationCreate reported success:false linking ${sourceKey} to ${targetKey}`);
       }
       return { executed: true };
+    },
+
+    /**
+     * Relations between the two tickets, in both directions. Read with
+     * `issue(id:)`, which takes a human identifier; only the first page of each
+     * direction is read, and `truncated` says when there was more.
+     */
+    async listLinks(sourceKey, targetKey, opts = {}) {
+      const signal = AbortSignal.timeout(opts.timeoutMs ?? 10_000);
+      const data = await gql(
+        `query ($id: String!) {
+          issue(id: $id) {
+            relations(first: ${RELATION_PAGE}) { nodes { id type relatedIssue { identifier } } pageInfo { hasNextPage } }
+            inverseRelations(first: ${RELATION_PAGE}) { nodes { id type issue { identifier } } pageInfo { hasNextPage } }
+          }
+        }`,
+        { id: sourceKey },
+        { token, fetcher, signal },
+      );
+      if (!data.issue) throw new Error(`Linear issue not found: ${sourceKey}`);
+      const toLink = (node, forward) => {
+        const [from, to] = forward ? [sourceKey, targetKey] : [targetKey, sourceKey];
+        return {
+          id: node.id,
+          type: node.type,
+          forward,
+          symmetric: SYMMETRIC_RELATIONS.has(node.type),
+          sentence: `${from} ${RELATION_PHRASES[node.type] ?? node.type} ${to}`,
+          ...(node.type === 'duplicate' && { note: UNMERGE_NOTE }),
+        };
+      };
+      const { relations, inverseRelations } = data.issue;
+      return {
+        links: [
+          ...relations.nodes.filter(n => n.relatedIssue?.identifier === targetKey).map(n => toLink(n, true)),
+          ...inverseRelations.nodes.filter(n => n.issue?.identifier === targetKey).map(n => toLink(n, false)),
+        ],
+        truncated: relations.pageInfo.hasNextPage || inverseRelations.pageInfo.hasNextPage,
+      };
+    },
+
+    /** Deletes exactly the relation listLinks() returned. */
+    async removeLink(sourceKey, targetKey, link, opts = {}) {
+      if (!UUID.test(String(link.id))) throw new Error('Refusing to delete: the relation id is not a UUID.');
+      const signal = AbortSignal.timeout(opts.timeoutMs ?? 10_000);
+      const data = await gql(
+        `mutation ($id: String!) { issueRelationDelete(id: $id) { success } }`,
+        { id: link.id },
+        { token, fetcher, signal },
+      );
+      if (!data.issueRelationDelete?.success) {
+        throw new Error(`Linear issueRelationDelete reported success:false unlinking ${sourceKey} from ${targetKey}`);
+      }
+      return {};
     },
 
     /** Linear's parent is always available; any issue can be a parent. */

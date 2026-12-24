@@ -409,3 +409,9 @@ describe('parseCommand why', () => {
     assert.deepEqual(parseCommand(['why', 'a.js:2-4', '--budget=900']), { command: 'why', args: ['a.js:2-4', '--budget=900'] });
   });
 });
+
+describe('parseCommand — unlink', () => {
+  it('routes unlink to its own command, never to a ticket fetch', () => {
+    assert.deepEqual(parseCommand(['unlink', 'PROJ-1', 'PROJ-2']), { command: 'unlink', args: ['PROJ-1', 'PROJ-2'] });
+  });
+});
