@@ -74,7 +74,7 @@ describe('mcp-server', () => {
     it('returns exactly fetch, recall_add, recall_search, ticket_comment, ticket_transition with valid JSON Schema params', async () => {
       const { messages } = await drive([{ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }], { configDir });
       const names = messages[0].result.tools.map((t) => t.name).sort();
-      assert.deepEqual(names, ['collisions', 'compliance', 'doctor', 'fetch', 'history', 'issue_types', 'ledger', 'pr', 'recall_add', 'recall_delete', 'recall_search', 'recall_update', 'review', 'standup', 'stats', 'ticket_assign', 'ticket_comment', 'ticket_create', 'ticket_duplicates', 'ticket_link', 'ticket_parent', 'ticket_plan', 'ticket_search', 'ticket_timesheet', 'ticket_transition', 'ticket_update', 'ticket_worklog', 'ticket_worklogs', 'triage']);
+      assert.deepEqual(names, ['collisions', 'compliance', 'doctor', 'fetch', 'history', 'issue_types', 'ledger', 'pr', 'recall_add', 'recall_delete', 'recall_search', 'recall_update', 'review', 'standup', 'stats', 'ticket_assign', 'ticket_comment', 'ticket_create', 'ticket_duplicates', 'ticket_link', 'ticket_parent', 'ticket_plan', 'ticket_search', 'ticket_timesheet', 'ticket_transition', 'ticket_unlink', 'ticket_update', 'ticket_worklog', 'ticket_worklogs', 'triage']);
       for (const tool of messages[0].result.tools) {
         assert.equal(tool.inputSchema.type, 'object');
         assert.ok(tool.inputSchema.properties, `${tool.name} must declare input properties`);
@@ -2174,6 +2174,41 @@ describe('mcp-server', () => {
     });
   });
 
+  describe('tools/call ticket_unlink', () => {
+    async function call(args) {
+      const seen = { list: null, run: null };
+      const runTicketUnlinkListFn = async (cmdArgs, opts) => { seen.list = { cmdArgs, cliHints: opts.cliHints }; opts.stream.write('listed'); return { ok: true }; };
+      const runTicketUnlinkFn = async (cmdArgs, opts) => { seen.run = { cmdArgs, cliHints: opts.cliHints }; opts.stream.write('ran'); return { ok: true }; };
+      const { messages } = await drive(
+        [{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ticket_unlink', arguments: args } }],
+        { configDir, runTicketUnlinkListFn, runTicketUnlinkFn },
+      );
+      return { ...seen, result: messages[0].result };
+    }
+
+    it('lists without a type', async () => {
+      const { list, run } = await call({ ticket: 'PROJ-1', target: 'PROJ-2' });
+      assert.deepEqual(list, { cmdArgs: ['PROJ-1', 'PROJ-2'], cliHints: false });
+      assert.equal(run, null);
+    });
+
+    it('forwards --confirm only for boolean true', async () => {
+      const base = { ticket: 'PROJ-1', target: 'PROJ-2', type: 'Blocks' };
+      assert.deepEqual((await call({ ...base, confirm: true })).run.cmdArgs, ['PROJ-1', 'PROJ-2', '--type=Blocks', '--confirm']);
+      for (const confirm of ['true', 1, false, undefined]) {
+        assert.deepEqual((await call({ ...base, confirm })).run.cmdArgs, ['PROJ-1', 'PROJ-2', '--type=Blocks']);
+      }
+    });
+
+    it('rejects a missing ticket or target', async () => {
+      for (const args of [{ target: 'PROJ-2' }, { ticket: 'PROJ-1' }]) {
+        const { list, run, result } = await call(args);
+        assert.equal(result.isError, true);
+        assert.equal(list ?? run, null);
+      }
+    });
+  });
+
   describe('tools/call ticket_link', () => {
     it('no type dispatches to the read-only list function, never the executing one', async () => {
       let listCalled = false, executeCalled = false;
@@ -2257,6 +2292,16 @@ describe('mcp-server', () => {
       const runTicketLinkFn = async (cmdArgs) => { seenArgs = cmdArgs; return { ok: false }; };
       await drive(
         [{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ticket_link', arguments: { ticket: 'PROJ-1', target: 'PROJ-2', type: 'Duplicate', confirm: false } } }],
+        { configDir, runTicketLinkFn },
+      );
+      assert.deepEqual(seenArgs, ['PROJ-1', 'PROJ-2', '--type=Duplicate']);
+    });
+
+    it('lock: the string "true" is not forwarded as --confirm', async () => {
+      let seenArgs;
+      const runTicketLinkFn = async (cmdArgs) => { seenArgs = cmdArgs; return { ok: false }; };
+      await drive(
+        [{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ticket_link', arguments: { ticket: 'PROJ-1', target: 'PROJ-2', type: 'Duplicate', confirm: 'true' } } }],
         { configDir, runTicketLinkFn },
       );
       assert.deepEqual(seenArgs, ['PROJ-1', 'PROJ-2', '--type=Duplicate']);
@@ -2480,7 +2525,7 @@ describe('mcp-server', () => {
       assert.equal(messages.length, 2, 'both the parse-error response and the valid tools/list response must appear');
       assert.ok(messages[0].error, 'first message must be a JSON-RPC error for the malformed line');
       assert.equal(messages[1].id, 2);
-      assert.deepEqual(messages[1].result.tools.map((t) => t.name).sort(), ['collisions', 'compliance', 'doctor', 'fetch', 'history', 'issue_types', 'ledger', 'pr', 'recall_add', 'recall_delete', 'recall_search', 'recall_update', 'review', 'standup', 'stats', 'ticket_assign', 'ticket_comment', 'ticket_create', 'ticket_duplicates', 'ticket_link', 'ticket_parent', 'ticket_plan', 'ticket_search', 'ticket_timesheet', 'ticket_transition', 'ticket_update', 'ticket_worklog', 'ticket_worklogs', 'triage']);
+      assert.deepEqual(messages[1].result.tools.map((t) => t.name).sort(), ['collisions', 'compliance', 'doctor', 'fetch', 'history', 'issue_types', 'ledger', 'pr', 'recall_add', 'recall_delete', 'recall_search', 'recall_update', 'review', 'standup', 'stats', 'ticket_assign', 'ticket_comment', 'ticket_create', 'ticket_duplicates', 'ticket_link', 'ticket_parent', 'ticket_plan', 'ticket_search', 'ticket_timesheet', 'ticket_transition', 'ticket_unlink', 'ticket_update', 'ticket_worklog', 'ticket_worklogs', 'triage']);
     });
 
     it('a syntactically-valid-but-non-object JSON line (e.g. bare "null") does not crash the server or drop later messages', async () => {

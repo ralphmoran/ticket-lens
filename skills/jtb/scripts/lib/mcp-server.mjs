@@ -25,6 +25,7 @@ import { runDoctor } from './doctor-command.mjs';
 import { runNoteAdd, runNotePatch, runNoteDelete } from './note-command.mjs';
 import { runRecall } from './recall-command.mjs';
 import { runTicketComment, runTicketTransitionList, runTicketTransition, runTicketAssign, runTicketDuplicates, runTicketLinkList, runTicketLink, runTicketUpdate, runTicketCreate } from './ticket-command.mjs';
+import { runTicketUnlinkList, runTicketUnlink } from './ticket-unlink.mjs';
 import { runTicketWorklogEntries } from './ticket-worklog.mjs';
 import { runTicketParentChildren } from './ticket-parent.mjs';
 import { runTicketPlanKeys } from './ticket-plan.mjs';
@@ -602,7 +603,7 @@ async function callTicketDuplicates(args, { configDir, runTicketDuplicatesFn }) 
  * executing function, which itself still refuses without `confirm: true`
  * (the MCP layer doesn't pre-empt that check, same as ticket_transition).
  */
-async function callTicketLink(args, { configDir, runTicketLinkListFn, runTicketLinkFn }) {
+async function callListOrExecute(args, { configDir, listFn, executeFn }) {
   if (!args.ticket) {
     return { isError: true, content: [{ type: 'text', text: 'Missing required argument: ticket' }] };
   }
@@ -611,15 +612,24 @@ async function callTicketLink(args, { configDir, runTicketLinkListFn, runTicketL
   }
   const capture = capturingStream();
   if (!args.type) {
-    const { ok } = await runTicketLinkListFn([args.ticket, args.target], { configDir, stream: capture, cliHints: false });
+    const { ok } = await listFn([args.ticket, args.target], { configDir, stream: capture, cliHints: false });
     const content = [{ type: 'text', text: capture.text }];
     return ok ? { content } : { isError: true, content };
   }
   const cmdArgs = [args.ticket, args.target, `--type=${args.type}`];
   if (args.confirm === true) cmdArgs.push('--confirm');
-  const { ok } = await runTicketLinkFn(cmdArgs, { configDir, stream: capture, cliHints: false });
+  const { ok } = await executeFn(cmdArgs, { configDir, stream: capture, cliHints: false });
   const content = [{ type: 'text', text: capture.text }];
   return ok ? { content } : { isError: true, content };
+}
+
+async function callTicketLink(args, { configDir, runTicketLinkListFn, runTicketLinkFn }) {
+  return callListOrExecute(args, { configDir, listFn: runTicketLinkListFn, executeFn: runTicketLinkFn });
+}
+
+/** `ticket_unlink` has ticket_link's shape: no `type` lists, `type` executes. */
+async function callTicketUnlink(args, { configDir, runTicketUnlinkListFn, runTicketUnlinkFn }) {
+  return callListOrExecute(args, { configDir, listFn: runTicketUnlinkListFn, executeFn: runTicketUnlinkFn });
 }
 
 /**
@@ -776,6 +786,7 @@ async function handleToolsCall(params, deps) {
   if (name === 'ticket_search') return callTicketSearch(args, deps);
   if (name === 'ticket_duplicates') return callTicketDuplicates(args, deps);
   if (name === 'ticket_link') return callTicketLink(args, deps);
+  if (name === 'ticket_unlink') return callTicketUnlink(args, deps);
   if (name === 'ticket_update') return callTicketUpdate(args, deps);
   if (name === 'ticket_create') return callTicketCreate(args, deps);
   return { isError: true, content: [{ type: 'text', text: `Unknown tool: ${name}` }] };
@@ -856,6 +867,8 @@ export function runMcpServer({
   runTicketDuplicatesFn = runTicketDuplicates,
   runTicketLinkListFn = runTicketLinkList,
   runTicketLinkFn = runTicketLink,
+  runTicketUnlinkListFn = runTicketUnlinkList,
+  runTicketUnlinkFn = runTicketUnlink,
   runTicketUpdateFn = runTicketUpdate,
   runTicketCreateFn = runTicketCreate,
 } = {}) {
@@ -869,7 +882,7 @@ export function runMcpServer({
   // Assembled once and passed straight through handleMessage to handleToolsCall,
   // which is the only place the individual functions are read — so a new tool
   // needs its dependency named here and in the parameter list above, nowhere else.
-  const deps = { configDir, runFetchTicketFn, runTriageFn, runDoctorFn, runStatsFn, runIssueTypesFn, runHistoryFn, runCollisionsFn, runNoteAddFn, runNotePatchFn, runNoteDeleteFn, runRecallFn, runTicketCommentFn, runTicketTransitionListFn, runTicketTransitionFn, runTicketAssignFn, runTicketWorklogFn, runTicketWorklogsFn, runTicketTimesheetFn, runTicketParentFn, runTicketPlanFn, runTicketSearchFn, runTicketDuplicatesFn, runTicketLinkListFn, runTicketLinkFn, runTicketUpdateFn, runTicketCreateFn };
+  const deps = { configDir, runFetchTicketFn, runTriageFn, runDoctorFn, runStatsFn, runIssueTypesFn, runHistoryFn, runCollisionsFn, runNoteAddFn, runNotePatchFn, runNoteDeleteFn, runRecallFn, runTicketCommentFn, runTicketTransitionListFn, runTicketTransitionFn, runTicketAssignFn, runTicketWorklogFn, runTicketWorklogsFn, runTicketTimesheetFn, runTicketParentFn, runTicketPlanFn, runTicketSearchFn, runTicketDuplicatesFn, runTicketLinkListFn, runTicketLinkFn, runTicketUnlinkListFn, runTicketUnlinkFn, runTicketUpdateFn, runTicketCreateFn };
 
   const rl = readline.createInterface({ input: stdin, terminal: false });
   let queue = Promise.resolve();

@@ -83,6 +83,8 @@ export function normalizeTicket(raw) {
       const direction = link.outwardIssue ? 'outward' : 'inward';
       const issue = link.outwardIssue ?? link.inwardIssue;
       return {
+        // The link's own id, not either ticket's: unlinking deletes by it.
+        ...(link.id && { linkId: link.id }),
         direction,
         linkType: link.type.name,
         // The actual directional wording ("is duplicated by" / "duplicates") as
@@ -569,6 +571,32 @@ export async function postIssueLink(sourceKey, targetKey, typeName, opts = {}) {
     let details;
     try { details = await response.json(); } catch { /* body not JSON — fall through with no details */ }
     const err = new Error(`Jira API error ${response.status} linking ${sourceKey} to ${targetKey}`);
+    err.status = response.status;
+    err.details = details;
+    throw err;
+  }
+}
+
+/**
+ * Deletes one issue link by its own id (from an issue's `issuelinks` entry).
+ * The id is all the request carries, so a caller must take it from a fresh
+ * read of the pair it means to unlink; anything but digits is refused.
+ */
+export async function deleteIssueLink(linkId, opts = {}) {
+  const { env = process.env, fetcher = globalThis.fetch, lookup = defaultLookupFor(fetcher), apiVersion = 2, timeoutMs = 10_000, allowPrivateIp = false } = opts;
+  if (!/^\d+$/.test(String(linkId))) throw new Error('Refusing to delete: the link id is not a number.');
+  validateBaseUrl(env.JIRA_BASE_URL, allowPrivateIp);
+  const baseUrl = env.JIRA_BASE_URL.replace(/\/$/, '');
+  const url = `${baseUrl}/rest/api/${apiVersion}/issueLink/${linkId}`;
+
+  const fetchOpts = { method: 'DELETE', headers: { ...buildAuthHeader(env), 'Content-Type': 'application/json' } };
+  if (timeoutMs) fetchOpts.signal = AbortSignal.timeout(timeoutMs);
+
+  const response = await guardedFetch(url, fetchOpts, { fetcher, lookup, allowPrivateIp });
+  if (!response.ok) {
+    let details;
+    try { details = await response.json(); } catch { /* body not JSON — fall through with no details */ }
+    const err = new Error(`Jira API error ${response.status} deleting issue link ${linkId}`);
     err.status = response.status;
     err.details = details;
     throw err;

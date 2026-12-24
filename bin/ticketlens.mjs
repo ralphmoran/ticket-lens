@@ -30,7 +30,7 @@ import {
   printCollisionsHelp, printStatsHelp, printIssueTypesHelp, printDoctorHelp,
   printCloudKeysHelp,
   printNoteHelp, printRecallHelp, printMcpHelp,
-  printCommentHelp, printTransitionHelp, printAssignHelp, printWorklogHelp, printWorklogsHelp, printTimesheetHelp, printParentHelp, printPlanHelp, printSearchHelp, printDuplicatesHelp, printLinkHelp, printUpdateHelp, printCreateHelp,
+  printCommentHelp, printTransitionHelp, printAssignHelp, printWorklogHelp, printWorklogsHelp, printTimesheetHelp, printParentHelp, printPlanHelp, printSearchHelp, printDuplicatesHelp, printLinkHelp, printUnlinkHelp, printUpdateHelp, printCreateHelp,
 } from '../skills/jtb/scripts/lib/help.mjs';
 import { runStats } from '../skills/jtb/scripts/lib/run-stats.mjs';
 import { runIssueTypes } from '../skills/jtb/scripts/lib/run-issue-types.mjs';
@@ -995,6 +995,19 @@ switch (command) {
       process.stderr.write(`Error: ${err.message}\n`);
       process.exitCode = 1;
       reportError(err, 'link');
+    });
+    break;
+  }
+
+  case 'unlink': {
+    if (cmdArgs.includes('--help') || cmdArgs.includes('-h')) { printUnlinkHelp(); break; }
+    const { runUnlinkCommand } = await import('../skills/jtb/scripts/lib/ticket-unlink.mjs');
+    runUnlinkCommand(cmdArgs).then(({ ok }) => {
+      if (!ok) process.exitCode = 1;
+    }).catch(err => {
+      process.stderr.write(`Error: ${err.message}\n`);
+      process.exitCode = 1;
+      reportError(err, 'unlink');
     });
     break;
   }

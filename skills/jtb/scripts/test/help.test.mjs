@@ -7,7 +7,7 @@ import {
   printProfilesHelp, printScheduleHelp,
   printInitHelp, printSwitchHelp, printConfigHelp,
   printNoteHelp, printRecallHelp, printMcpHelp,
-  printCommentHelp, printTransitionHelp, printAssignHelp, printWorklogHelp, printParentHelp, printPlanHelp, printSearchHelp, printDuplicatesHelp, printLinkHelp, printUpdateHelp, printCreateHelp,
+  printCommentHelp, printTransitionHelp, printAssignHelp, printWorklogHelp, printParentHelp, printPlanHelp, printSearchHelp, printDuplicatesHelp, printLinkHelp, printUnlinkHelp, printUpdateHelp, printCreateHelp,
   printCloudKeysHelp, printIssueTypesHelp, printPrHelp,
 } from '../lib/help.mjs';
 
@@ -947,5 +947,14 @@ describe('ticketlens search help (backlog #72)', () => {
   it('lists ticket_search in the MCP help as read-only', () => {
     const out = captureHelp(printMcpHelp);
     assert.match(out, /ticket_search.*read-only/s);
+  });
+});
+
+describe('printUnlinkHelp', () => {
+  it('shows list-then-confirm usage, direction, the GitHub reopen and what is not live-verified', () => {
+    const out = captureHelp(printUnlinkHelp);
+    assert.match(out, /SOURCE-KEY TARGET-KEY \[--type="\.\.\." --confirm\]/);
+    assert.match(out, /reopen/i);
+    assert.match(out, /not live-verified/i);
   });
 });

@@ -200,6 +200,10 @@ export function parseCommand(args) {
     return { command: 'link', args: args.slice(1) };
   }
 
+  if (first === 'unlink') {
+    return { command: 'unlink', args: args.slice(1) };
+  }
+
   if (first === 'update') {
     return { command: 'update', args: args.slice(1) };
   }

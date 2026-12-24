@@ -1,4 +1,4 @@
-import { fetchTicket, fetchCurrentUser, searchTickets, fetchStatuses, fetchProjects, fetchIssueTypes, fetchProjectPriorities, postComment, getTransitions, postTransition, assignIssue, fetchAssignableUsers, escapeJql, getIssueLinkTypes, postIssueLink, updateIssue, createIssue, DEFAULT_SEARCH_FIELDS } from '../jira-client.mjs';
+import { fetchTicket, fetchCurrentUser, searchTickets, fetchStatuses, fetchProjects, fetchIssueTypes, fetchProjectPriorities, postComment, getTransitions, postTransition, assignIssue, fetchAssignableUsers, escapeJql, getIssueLinkTypes, postIssueLink, deleteIssueLink, updateIssue, createIssue, DEFAULT_SEARCH_FIELDS } from '../jira-client.mjs';
 import { postWorklog, getWorklogs } from '../jira-worklog-client.mjs';
 import { fetchEpicFieldIds, fetchParentInfo, setIssueParent } from '../jira-parent-client.mjs';
 import { fetchPlanFieldIds, fetchPlanInfo, fetchSprint, listOpenSprints, setIssuePlan } from '../jira-plan-client.mjs';
@@ -7,7 +7,7 @@ import { readAttachments } from '../attachment-uploader.mjs';
 import { buildMediaNode } from '../adf-converter.mjs';
 import { buildJiraEnv } from '../config.mjs';
 import { tokenize } from '../duplicate-scorer.mjs';
-import { relationText } from '../ticket-brief-fields.mjs';
+import { relationText, linkSentence } from '../ticket-brief-fields.mjs';
 
 // Read-back of a link that is already written: wait less than the 10 s default of other reads.
 const READ_BACK_TIMEOUT_MS = 5000;
@@ -248,6 +248,36 @@ export function createJiraAdapter(conn, { fetcher = globalThis.fetch } = {}) {
       const ofType = source.linkedIssues.filter(l => l.linkType?.toLowerCase() === wanted);
       const sentence = relationText({ key: sourceKey, linkedIssues: ofType }, { key: targetKey });
       return sentence ? { sentence } : null;
+    },
+
+    /**
+     * Every link stored between the two tickets, read from sourceKey's own
+     * `issuelinks`. `forward` means sourceKey performs the outward verb, the
+     * same convention as linkTo(). A type is `symmetric` when both its phrases
+     * read the same, so its stored direction carries no meaning.
+     */
+    async listLinks(sourceKey, targetKey, opts = {}) {
+      const [source, types] = await Promise.all([
+        fetchTicket(sourceKey, { ...base, ...opts, depth: 0, fields: 'issuelinks', expandChangelog: false }),
+        getIssueLinkTypes({ ...base, ...opts }),
+      ]);
+      const symmetric = new Set(types.filter(t => t.inward === t.outward).map(t => t.name));
+      const links = source.linkedIssues
+        .filter(l => l.key === targetKey)
+        .map(l => ({
+          id: l.linkId,
+          type: l.linkType,
+          forward: l.direction === 'outward',
+          symmetric: symmetric.has(l.linkType),
+          sentence: linkSentence(sourceKey, l),
+        }));
+      return { links };
+    },
+
+    /** Deletes exactly the link listLinks() returned. */
+    async removeLink(_sourceKey, _targetKey, link, opts = {}) {
+      await deleteIssueLink(link.id, { ...base, ...opts });
+      return {};
     },
 
     /**

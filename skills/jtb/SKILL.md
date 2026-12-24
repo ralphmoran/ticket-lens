@@ -1,4 +1,4 @@
-<!-- jtb-skill-version: 0.54.0 -->
+<!-- jtb-skill-version: 0.55.0 -->
 ---
 name: jtb
 description: Fetch a Jira ticket's full context (description, comments, linked issues, code references) and assemble a structured TicketBrief for implementation planning. Use when user types /jtb, mentions a Jira ticket key, or wants to plan work from a Jira ticket.
@@ -431,9 +431,9 @@ Recall notes are stored locally at `~/.ticketlens/recall/`. On a Pro account wit
 
 ---
 
-## Comment, Transition, Assign, Duplicates, Link, Update, Create & Worklog — write back to the tracker (Pro)
+## Comment, Transition, Assign, Duplicates, Link, Unlink, Update, Create, Worklog, Parent & Plan — write back to the tracker (Pro)
 
-Unlike Recall (a local note about a ticket), these eight commands write directly to the ticket's real tracker — Jira, GitHub, or Linear (`worklog` is Jira only). Only dispatch a write when the user has actually asked for it — never as a routine end-of-session action the way Recall capture is. `duplicates` is read-only and safe to run more freely — it never mutates anything.
+Unlike Recall (a local note about a ticket), these ten commands write directly to the ticket's real tracker — Jira, GitHub, or Linear (`worklog` is Jira only). Only dispatch a write when the user has actually asked for it — never as a routine end-of-session action the way Recall capture is. `duplicates` is read-only and safe to run more freely — it never mutates anything.
 
 ```bash
 ticketlens comment PROD-1234 --body="Fixed in a2f9c1, deployed to staging."
@@ -451,6 +451,10 @@ ticketlens link PROD-1234 PROD-5678                            # list valid link
 ticketlens link PROD-1234 PROD-5678 --type="Duplicate" --confirm  # execute the link
 # Jira's list shows the real resulting sentence per type (e.g. "Blocks — PROD-1234 blocks PROD-5678")
 # so direction is never a guess — GitHub/Linear show just the type name (single relation, no ambiguity)
+ticketlens unlink PROD-1234 PROD-5678                          # list the links between two tickets — read-only
+ticketlens unlink PROD-1234 PROD-5678 --type="Blocks" --confirm  # remove "PROD-1234 blocks PROD-5678" only
+# Swap the keys for the reverse link. On GitHub, removing a duplicate mark also reopens the ticket it closed.
+# Linear and Jira Server/DC removal is not live-verified. Show the list to the user before --confirm.
 ticketlens update PROD-1234 --title="Fix login on mobile"     # update title/description/labels/priority
 ticketlens update PROD-1234 --add-labels=urgent --remove-labels=stale
 ticketlens create --project=PROD --type="Task" --summary="Fix login on mobile"  # create a new ticket
@@ -562,13 +566,13 @@ ticketlens timesheet --user="Bo Lee" --from=2026-12-01         # someone else's 
 
 `--attach=path1,path2` (comma-separated local file paths) is available on `comment`, `create`, and `note add`/`note patch`, up to 50 files per call (Pro, Team, Enterprise). Images render as an inline thumbnail on Jira and Linear; GitHub has no attachment upload API, so `--attach` is unsupported there.
 
-The write actions (comment/transition/assign/link/update/create/worklog) have a short local debounce (10s) against an accidental double-fire, and every write is appended to a local audit log (`~/.ticketlens/ticket-action-log.jsonl`). A write that times out is never retried automatically — surface the failure to the user rather than silently re-attempting, since a ticket write isn't naturally idempotent the way a Recall note save is. `duplicates` has neither, since nothing is written. `parent` has no debounce either: setting the same epic twice changes nothing.
+The write actions (comment/transition/assign/link/unlink/update/create/worklog) have a short local debounce (10s) against an accidental double-fire, and every write is appended to a local audit log (`~/.ticketlens/ticket-action-log.jsonl`). A write that times out is never retried automatically — surface the failure to the user rather than silently re-attempting, since a ticket write isn't naturally idempotent the way a Recall note save is. `duplicates` has neither, since nothing is written. `parent` has no debounce either: setting the same epic twice changes nothing.
 
-**Pick exactly one path per action — never both.** If this harness has TicketLens's MCP server configured (tools named `ticket_comment`/`ticket_transition`/`ticket_assign`/`ticket_duplicates`/`ticket_search`/`ticket_link`/`ticket_update`/`ticket_create`/`ticket_worklog`/`ticket_worklogs`/`ticket_timesheet`/`ticket_parent`/`ticket_plan` — often shown as `mcp__ticketlens__ticket_comment` etc. — visible in your tool list), **use those tools, not the bash commands above** — same license gate, same cooldown, same audit log. Only fall back to the bash form when the MCP tools are genuinely absent from your tool list; if that's because this project has never registered the server, see the `ticketlens mcp install` note above (Recall section) — same guidance applies here.
+**Pick exactly one path per action — never both.** If this harness has TicketLens's MCP server configured (tools named `ticket_comment`/`ticket_transition`/`ticket_assign`/`ticket_duplicates`/`ticket_search`/`ticket_link`/`ticket_unlink`/`ticket_update`/`ticket_create`/`ticket_worklog`/`ticket_worklogs`/`ticket_timesheet`/`ticket_parent`/`ticket_plan` — often shown as `mcp__ticketlens__ticket_comment` etc. — visible in your tool list), **use those tools, not the bash commands above** — same license gate, same cooldown, same audit log. Only fall back to the bash form when the MCP tools are genuinely absent from your tool list; if that's because this project has never registered the server, see the `ticketlens mcp install` note above (Recall section) — same guidance applies here.
 
 The same stale-schema caveat applies here — if a call rejects a parameter this document says exists (e.g. `attachments` on `ticket_comment`/`ticket_create`) right after an upgrade, see the MCP tool-cache staleness note above (Recall section).
 
-Requires a Pro license — on Free, all ten no-op with an upgrade hint on stderr.
+Requires a Pro license — on Free, all eleven no-op with an upgrade hint on stderr.
 
 ---
 

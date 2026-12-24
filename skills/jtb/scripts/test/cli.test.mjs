@@ -403,3 +403,9 @@ describe('parseCommand', () => {
     assert.equal(stillFetch.command, 'fetch');
   });
 });
+
+describe('parseCommand — unlink', () => {
+  it('routes unlink to its own command, never to a ticket fetch', () => {
+    assert.deepEqual(parseCommand(['unlink', 'PROJ-1', 'PROJ-2']), { command: 'unlink', args: ['PROJ-1', 'PROJ-2'] });
+  });
+});
