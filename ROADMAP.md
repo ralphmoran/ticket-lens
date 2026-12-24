@@ -333,6 +333,8 @@ Build only what paying customers or market demand requires.
 | 108 | ~~Bug~~ | ~~**Pass license signing settings to production containers (backlog #87)**~~ | **DONE 2026-12-22, `ticketlens-api@2f816c0`, merged in PR 5.** | ~~Small~~ |
 | 109 | ~~Bug~~ | ~~**Fresh database lacks features and brief templates (backlog #88)**~~ | **DONE 2026-12-22, `ticketlens-api@d76fad9`, merged in PR 6.** | ~~Small~~ |
 | 110 | Hardening | **Team membership and plan sync follow-ups (backlog #89)** | **Filed 2026-12-22, not started.** | Medium |
+| 111 | ~~Feature~~ | ~~**Unlink one ticket from another (backlog #90)**~~ | **DONE 2026-12-23, `ticket-lens@a4526dc`, merged in PR 9, published `ticketlens@0.43.22` (beta).** New `ticketlens unlink` and MCP `ticket_unlink`. Jira Cloud and GitHub live-verified; Linear and Jira Server/DC are not. | ~~Medium~~ |
+| 112 | Bug | **Linear reads filter on a field Linear lacks (backlog #91)** | **Filed 2026-12-23, not started.** `linear-adapter.mjs:112,179,412` filter issues by `identifier`; Linear's `IssueFilter` schema has no such field. Likely breaks Linear fetch, link, transition and parent reads; not run authenticated. | Small |
 
 ---
 
